@@ -59,7 +59,7 @@ export default function SettingsScreen() {
   const [editCurrency, setEditCurrency] = useState(profile?.currency || "$");
   const [editFrequency, setEditFrequency] = useState<IncomeFrequency>(profile?.incomeFrequency || "monthly");
   const [editAlloc, setEditAlloc] = useState<AssetAllocation>({ ...allocation });
-  const [editHoldings, setEditHoldings] = useState<ActualHoldings>({ ...actualHoldings });
+  const [editHoldingsStr, setEditHoldingsStr] = useState<Record<string, string>>({});
 
   const curr = profile?.currency || "$";
   const allocTotal = Object.values(editAlloc).reduce((s, v) => s + v, 0);
@@ -84,7 +84,11 @@ export default function SettingsScreen() {
   };
 
   const saveHoldings = async () => {
-    await setActualHoldings(editHoldings);
+    const parsed: ActualHoldings = {} as ActualHoldings;
+    (Object.keys(actualHoldings) as Array<keyof ActualHoldings>).forEach((k) => {
+      parsed[k] = parseFloat(editHoldingsStr[k]) || 0;
+    });
+    await setActualHoldings(parsed);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setShowEditHoldings(false);
   };
@@ -165,7 +169,11 @@ export default function SettingsScreen() {
         <Pressable
           style={styles.card}
           onPress={() => {
-            setEditHoldings({ ...actualHoldings });
+            const strMap: Record<string, string> = {};
+            (Object.keys(actualHoldings) as Array<keyof ActualHoldings>).forEach((k) => {
+              strMap[k] = actualHoldings[k] > 0 ? actualHoldings[k].toString() : "";
+            });
+            setEditHoldingsStr(strMap);
             setShowEditHoldings(true);
           }}
         >
@@ -375,8 +383,8 @@ export default function SettingsScreen() {
             <Text style={styles.holdingsDesc}>
               Enter the current value of your holdings in each asset class.
             </Text>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              {(Object.keys(editHoldings) as Array<keyof ActualHoldings>).map((key) => (
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              {(Object.keys(actualHoldings) as Array<keyof ActualHoldings>).map((key) => (
                 <View key={key} style={styles.holdingRow}>
                   <View style={styles.holdingLabel}>
                     <View style={[styles.allocDot, { backgroundColor: ASSET_CLASS_COLORS[key] }]} />
@@ -386,14 +394,19 @@ export default function SettingsScreen() {
                     <Text style={styles.holdingCurr}>{curr}</Text>
                     <TextInput
                       style={styles.holdingInput}
-                      value={editHoldings[key].toString()}
+                      value={editHoldingsStr[key] ?? ""}
                       onChangeText={(v) => {
-                        const num = parseFloat(v) || 0;
-                        setEditHoldings((prev) => ({ ...prev, [key]: num }));
+                        const cleaned = v.replace(/[^0-9.]/g, "");
+                        const parts = cleaned.split(".");
+                        const sanitized = parts.length > 2
+                          ? parts[0] + "." + parts.slice(1).join("")
+                          : cleaned;
+                        setEditHoldingsStr((prev) => ({ ...prev, [key]: sanitized }));
                       }}
-                      keyboardType="numeric"
-                      placeholder="0"
+                      keyboardType="decimal-pad"
+                      placeholder="0.00"
                       placeholderTextColor={Colors.light.gray300}
+                      selectTextOnFocus
                     />
                   </View>
                 </View>
