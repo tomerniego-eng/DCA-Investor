@@ -4,6 +4,7 @@
 SteadyFolio is a mobile app for defensive investors to manage dollar-cost averaging (DCA) investment strategies, track target capital allocations across asset classes, and maintain spending budgets. Built with Expo/React Native.
 
 ## Recent Changes
+- 2026-02-17: Added Bank Account asset class (7 total), expanded ticker list to 68 (ASX, TSX, LSE), notification settings, customizable budget categories, dashboard instruction card, improved search UX
 - 2026-02-17: Initial build with onboarding, dashboard, DCA investing, budget tracking, and settings screens
 
 ## Architecture
@@ -25,7 +26,7 @@ SteadyFolio is a mobile app for defensive investors to manage dollar-cost averag
 - `components/AllocationBar.tsx` - Target vs actual allocation bar
 
 ## Features
-- Target capital allocation across 6 asset classes (HISA, Bonds, Stocks, Crypto, Real Estate, Commodities)
+- Target capital allocation across 7 asset classes (Bank Account, HISA, Bonds, Stocks, Crypto, Real Estate, Commodities)
 - DCA schedule management with ticker selection and allocation splits
 - Spending budget tracker with category breakdowns
 - Manual holdings entry for tracking actual vs target allocation
