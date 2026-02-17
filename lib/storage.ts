@@ -15,7 +15,7 @@ const KEYS = {
 export type IncomeFrequency = "weekly" | "biweekly" | "monthly";
 
 export interface UserProfile {
-  afterTaxIncome: number;
+  afterTaxIncome: number; // typical take-home pay (estimate)
   incomeFrequency: IncomeFrequency;
   brokerage: string;
   currency: string;

@@ -106,9 +106,9 @@ export default function OnboardingScreen() {
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <Text style={styles.stepTitle}>After-Tax Income</Text>
+            <Text style={styles.stepTitle}>Typical Take-Home Pay</Text>
             <Text style={styles.stepDesc}>
-              Enter your after-tax income. This helps calculate your spending and savings targets.
+              What do you usually take home after taxes? An estimate is fine -- this is used to set your savings and spending targets.
             </Text>
 
             <Text style={styles.fieldLabel}>Currency</Text>

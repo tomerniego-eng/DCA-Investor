@@ -229,7 +229,7 @@ export default function SettingsScreen() {
                 ))}
               </ScrollView>
 
-              <Text style={styles.fieldLabel}>After-Tax Income</Text>
+              <Text style={styles.fieldLabel}>Typical Take-Home Pay</Text>
               <View style={styles.amountRow}>
                 <Text style={styles.amountPrefix}>{editCurrency}</Text>
                 <TextInput
