@@ -12,11 +12,31 @@ const KEYS = {
   ONBOARDING_DONE: "steadyfolio_onboarding_done",
 };
 
+export type IncomeFrequency = "weekly" | "biweekly" | "monthly";
+
 export interface UserProfile {
   afterTaxIncome: number;
+  incomeFrequency: IncomeFrequency;
   brokerage: string;
   currency: string;
 }
+
+export const CURRENCIES = [
+  { symbol: "$", code: "USD", name: "US Dollar" },
+  { symbol: "C$", code: "CAD", name: "Canadian Dollar" },
+  { symbol: "A$", code: "AUD", name: "Australian Dollar" },
+  { symbol: "€", code: "EUR", name: "Euro" },
+  { symbol: "£", code: "GBP", name: "British Pound" },
+  { symbol: "¥", code: "JPY", name: "Japanese Yen" },
+  { symbol: "₩", code: "KRW", name: "Korean Won" },
+  { symbol: "CHF", code: "CHF", name: "Swiss Franc" },
+  { symbol: "S$", code: "SGD", name: "Singapore Dollar" },
+  { symbol: "NZ$", code: "NZD", name: "New Zealand Dollar" },
+  { symbol: "HK$", code: "HKD", name: "Hong Kong Dollar" },
+  { symbol: "kr", code: "SEK", name: "Swedish Krona" },
+  { symbol: "R$", code: "BRL", name: "Brazilian Real" },
+  { symbol: "₹", code: "INR", name: "Indian Rupee" },
+];
 
 export interface AssetAllocation {
   hisa: number;

@@ -22,7 +22,15 @@ import {
   ASSET_CLASS_COLORS,
   AssetAllocation,
   ActualHoldings,
+  CURRENCIES,
+  IncomeFrequency,
 } from "@/lib/storage";
+
+const FREQ_OPTIONS: { label: string; short: string; value: IncomeFrequency }[] = [
+  { label: "Weekly", short: "/wk", value: "weekly" },
+  { label: "Bi-weekly", short: "/2wk", value: "biweekly" },
+  { label: "Monthly", short: "/mo", value: "monthly" },
+];
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
@@ -43,15 +51,19 @@ export default function SettingsScreen() {
   const [editIncome, setEditIncome] = useState(profile?.afterTaxIncome?.toString() || "");
   const [editBrokerage, setEditBrokerage] = useState(profile?.brokerage || "");
   const [editCurrency, setEditCurrency] = useState(profile?.currency || "$");
+  const [editFrequency, setEditFrequency] = useState<IncomeFrequency>(profile?.incomeFrequency || "monthly");
   const [editAlloc, setEditAlloc] = useState<AssetAllocation>({ ...allocation });
   const [editHoldings, setEditHoldings] = useState<ActualHoldings>({ ...actualHoldings });
 
   const curr = profile?.currency || "$";
   const allocTotal = Object.values(editAlloc).reduce((s, v) => s + v, 0);
 
+  const freqShort = FREQ_OPTIONS.find(f => f.value === (profile?.incomeFrequency || "monthly"))?.short || "/mo";
+
   const saveProfile = async () => {
     await setProfile({
       afterTaxIncome: parseFloat(editIncome) || 0,
+      incomeFrequency: editFrequency,
       brokerage: editBrokerage,
       currency: editCurrency,
     });
@@ -101,6 +113,7 @@ export default function SettingsScreen() {
             setEditIncome(profile?.afterTaxIncome?.toString() || "");
             setEditBrokerage(profile?.brokerage || "");
             setEditCurrency(profile?.currency || "$");
+            setEditFrequency(profile?.incomeFrequency || "monthly");
             setShowEditProfile(true);
           }}
         >
@@ -111,7 +124,7 @@ export default function SettingsScreen() {
             <View style={styles.cardInfo}>
               <Text style={styles.cardLabel}>Profile</Text>
               <Text style={styles.cardDesc}>
-                {curr}{(profile?.afterTaxIncome || 0).toLocaleString()}/mo
+                {curr}{(profile?.afterTaxIncome || 0).toLocaleString()}{freqShort}
                 {profile?.brokerage ? ` via ${profile.brokerage}` : ""}
               </Text>
             </View>
@@ -201,17 +214,24 @@ export default function SettingsScreen() {
                 <Feather name="x" size={24} color={Colors.light.text} />
               </Pressable>
             </View>
-            <ScrollView showsVerticalScrollIndicator={false}>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <Text style={styles.fieldLabel}>Currency</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.currencyScroll}>
+                {CURRENCIES.map((c) => (
+                  <Pressable
+                    key={c.code}
+                    style={[styles.currencyChip, editCurrency === c.symbol && styles.currencyChipActive]}
+                    onPress={() => setEditCurrency(c.symbol)}
+                  >
+                    <Text style={[styles.currencyChipSymbol, editCurrency === c.symbol && styles.currencyChipSymbolActive]}>{c.symbol}</Text>
+                    <Text style={[styles.currencyChipCode, editCurrency === c.symbol && styles.currencyChipCodeActive]}>{c.code}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+
               <Text style={styles.fieldLabel}>After-Tax Income</Text>
               <View style={styles.amountRow}>
-                <Pressable
-                  style={styles.currencyBtn}
-                  onPress={() =>
-                    setEditCurrency(editCurrency === "$" ? "€" : editCurrency === "€" ? "£" : "$")
-                  }
-                >
-                  <Text style={styles.currencyText}>{editCurrency}</Text>
-                </Pressable>
+                <Text style={styles.amountPrefix}>{editCurrency}</Text>
                 <TextInput
                   style={styles.amountInput}
                   value={editIncome}
@@ -220,6 +240,21 @@ export default function SettingsScreen() {
                   placeholder="5,000"
                   placeholderTextColor={Colors.light.gray300}
                 />
+              </View>
+
+              <Text style={styles.fieldLabel}>Pay Frequency</Text>
+              <View style={styles.freqRow}>
+                {FREQ_OPTIONS.map((opt) => (
+                  <Pressable
+                    key={opt.value}
+                    style={[styles.freqChip, editFrequency === opt.value && styles.freqChipActive]}
+                    onPress={() => setEditFrequency(opt.value)}
+                  >
+                    <Text style={[styles.freqChipText, editFrequency === opt.value && styles.freqChipTextActive]}>
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                ))}
               </View>
 
               <Text style={styles.fieldLabel}>Brokerage</Text>
@@ -462,30 +497,80 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     marginTop: 16,
   },
+  currencyScroll: {
+    marginBottom: 4,
+  },
+  currencyChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: Colors.light.inputBg,
+    marginRight: 8,
+    alignItems: "center",
+  },
+  currencyChipActive: {
+    backgroundColor: Colors.light.emeraldMuted,
+    borderWidth: 1,
+    borderColor: Colors.light.tint,
+  },
+  currencyChipSymbol: {
+    fontSize: 16,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.textSecondary,
+  },
+  currencyChipSymbolActive: {
+    color: Colors.light.tintDark,
+  },
+  currencyChipCode: {
+    fontSize: 10,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.gray300,
+    marginTop: 2,
+  },
+  currencyChipCodeActive: {
+    color: Colors.light.tint,
+  },
   amountRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-  },
-  currencyBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 10,
     backgroundColor: Colors.light.inputBg,
-    alignItems: "center",
-    justifyContent: "center",
+    borderRadius: 12,
+    paddingHorizontal: 14,
   },
-  currencyText: {
+  amountPrefix: {
     fontSize: 18,
     fontFamily: "DMSans_700Bold",
     color: Colors.light.tint,
   },
+  freqRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  freqChip: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: Colors.light.inputBg,
+  },
+  freqChipActive: {
+    backgroundColor: Colors.light.emeraldMuted,
+    borderWidth: 1,
+    borderColor: Colors.light.tint,
+  },
+  freqChipText: {
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+  },
+  freqChipTextActive: {
+    color: Colors.light.tintDark,
+    fontFamily: "DMSans_600SemiBold",
+  },
   amountInput: {
     flex: 1,
     height: 48,
-    borderRadius: 12,
-    backgroundColor: Colors.light.inputBg,
-    paddingHorizontal: 16,
     fontSize: 18,
     fontFamily: "DMSans_600SemiBold",
     color: Colors.light.text,
