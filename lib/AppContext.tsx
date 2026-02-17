@@ -78,11 +78,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ]);
       setOnboardingDoneState(ob);
       setProfileState(pr);
-      setAllocationState(al);
+      const mergedAlloc = { ...DEFAULT_ALLOCATION, ...al };
+      setAllocationState(mergedAlloc);
+      if (JSON.stringify(mergedAlloc) !== JSON.stringify(al)) {
+        await AppStorage.setAllocation(mergedAlloc);
+      }
+      const mergedHoldings = { ...DEFAULT_HOLDINGS, ...ah };
+      setActualHoldingsState(mergedHoldings);
+      if (JSON.stringify(mergedHoldings) !== JSON.stringify(ah)) {
+        await AppStorage.setActualHoldings(mergedHoldings);
+      }
       setTickersState(ti);
       setDCASchedulesState(ds);
       setSpendingBudgetState(sb);
-      setActualHoldingsState(ah);
       setInvestmentLogState(il);
       setSpendingLogState(sl);
       setNotificationSettingsState(ns);

@@ -196,7 +196,7 @@ export default function DashboardScreen() {
                 router.push("/(tabs)/settings");
               }}
             >
-              <Text style={styles.getStartedBtnText}>Update Holdings</Text>
+              <Text style={styles.getStartedBtnText}>Add Holdings</Text>
               <Feather name="arrow-right" size={14} color={Colors.light.tintDark} />
             </Pressable>
           </View>
@@ -272,7 +272,7 @@ export default function DashboardScreen() {
                 {tickers.slice(0, 4).map((t) => (
                   <View key={t.id} style={styles.tickerChip}>
                     <Text style={styles.tickerChipText}>
-                      {t.symbol} {t.allocation}%
+                      {t.symbol} {curr}{t.allocation.toLocaleString()}
                     </Text>
                   </View>
                 ))}

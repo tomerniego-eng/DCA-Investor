@@ -182,7 +182,7 @@ export default function SettingsScreen() {
               <Ionicons name="wallet" size={18} color="#9B59B6" />
             </View>
             <View style={styles.cardInfo}>
-              <Text style={styles.cardLabel}>Update Holdings</Text>
+              <Text style={styles.cardLabel}>Holdings</Text>
               <Text style={styles.cardDesc}>
                 Total: {curr}{totalHoldings.toLocaleString()}
               </Text>
@@ -375,7 +375,7 @@ export default function SettingsScreen() {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Update Holdings</Text>
+              <Text style={styles.modalTitle}>Holdings</Text>
               <Pressable onPress={() => setShowEditHoldings(false)}>
                 <Feather name="x" size={24} color={Colors.light.text} />
               </Pressable>

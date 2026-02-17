@@ -38,6 +38,9 @@ export default function BudgetScreen() {
 
   const curr = profile?.currency || "$";
   const income = profile?.afterTaxIncome || 0;
+  const freqLabel = profile?.incomeFrequency === "weekly" ? "/ week"
+    : profile?.incomeFrequency === "biweekly" ? "/ 2 weeks"
+    : "/ month";
 
   const budgetTotal = useMemo(
     () => spendingBudget.reduce((s, c) => s + c.percentage, 0),
@@ -137,17 +140,17 @@ export default function BudgetScreen() {
             </RingChart>
             <View style={styles.overviewStats}>
               <View style={styles.overviewStat}>
-                <Text style={styles.overviewStatLabel}>Income</Text>
+                <Text style={styles.overviewStatLabel}>Income {freqLabel}</Text>
                 <Text style={styles.overviewStatValue}>{curr}{income.toLocaleString()}</Text>
               </View>
               <View style={styles.overviewStat}>
-                <Text style={styles.overviewStatLabel}>Spent</Text>
+                <Text style={styles.overviewStatLabel}>Expenses</Text>
                 <Text style={[styles.overviewStatValue, { color: Colors.light.danger }]}>
                   {curr}{totalSpentThisMonth.toLocaleString()}
                 </Text>
               </View>
               <View style={styles.overviewStat}>
-                <Text style={styles.overviewStatLabel}>Remaining</Text>
+                <Text style={styles.overviewStatLabel}>Remaining {freqLabel}</Text>
                 <Text style={[styles.overviewStatValue, { color: Colors.light.tint }]}>
                   {curr}{Math.max(0, income - totalSpentThisMonth).toLocaleString()}
                 </Text>
@@ -307,9 +310,9 @@ export default function BudgetScreen() {
                 <Feather name="x" size={24} color={Colors.light.text} />
               </Pressable>
             </View>
-            <View style={[styles.totalBadge, editTotal === 100 ? styles.totalOk : styles.totalWarn]}>
-              <Text style={[styles.totalText, editTotal === 100 ? styles.totalTextOk : styles.totalTextWarn]}>
-                Total: {editTotal}%
+            <View style={[styles.totalBadge, editTotal <= 100 ? styles.totalOk : styles.totalWarn]}>
+              <Text style={[styles.totalText, editTotal <= 100 ? styles.totalTextOk : styles.totalTextWarn]}>
+                Total: {editTotal}%{editTotal < 100 ? ` (${100 - editTotal}% unallocated)` : ""}
               </Text>
             </View>
             <ScrollView showsVerticalScrollIndicator={false}>
@@ -318,7 +321,7 @@ export default function BudgetScreen() {
                   <Pressable
                     onPress={() => {
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                      setEditBudget(editBudget.filter((c) => c.id !== cat.id));
+                      setEditBudget((prev) => prev.filter((c) => c.id !== cat.id));
                     }}
                   >
                     <Feather name="trash-2" size={16} color={Colors.light.danger} />
@@ -381,9 +384,9 @@ export default function BudgetScreen() {
               </View>
             </ScrollView>
             <Pressable
-              style={[styles.saveBtn, editTotal !== 100 && styles.saveBtnDisabled]}
+              style={[styles.saveBtn, editTotal > 100 && styles.saveBtnDisabled]}
               onPress={saveEdit}
-              disabled={editTotal !== 100}
+              disabled={editTotal > 100}
             >
               <Text style={styles.saveBtnText}>Save Budget</Text>
             </Pressable>
