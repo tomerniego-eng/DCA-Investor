@@ -1,29 +1,490 @@
-// template
-import { StyleSheet, Text, View } from "react-native";
+import React, { useMemo } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  Pressable,
+  Platform,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Ionicons, Feather } from "@expo/vector-icons";
+import { router } from "expo-router";
+import * as Haptics from "expo-haptics";
+import Colors from "@/constants/colors";
+import { useApp } from "@/lib/AppContext";
+import { RingChart } from "@/components/RingChart";
+import { AllocationBar } from "@/components/AllocationBar";
+import {
+  ASSET_CLASS_LABELS,
+  ASSET_CLASS_COLORS,
+  AssetAllocation,
+  DCAFrequency,
+} from "@/lib/storage";
 
-export default function TabOneScreen() {
+const FREQ_LABELS: Record<DCAFrequency, string> = {
+  weekly: "Weekly",
+  biweekly: "Bi-weekly",
+  monthly: "Monthly",
+  quarterly: "Quarterly",
+};
+
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+function getNextDCADate(schedule: {
+  frequency: DCAFrequency;
+  dayOfWeek: number;
+  dayOfMonth: number;
+}): Date {
+  const now = new Date();
+  const result = new Date(now);
+
+  if (schedule.frequency === "weekly" || schedule.frequency === "biweekly") {
+    const currentDay = now.getDay();
+    let daysUntil = schedule.dayOfWeek - currentDay;
+    if (daysUntil <= 0) daysUntil += 7;
+    if (schedule.frequency === "biweekly" && daysUntil <= 0) daysUntil += 14;
+    result.setDate(now.getDate() + daysUntil);
+  } else if (schedule.frequency === "monthly") {
+    result.setDate(schedule.dayOfMonth);
+    if (result <= now) result.setMonth(result.getMonth() + 1);
+  } else {
+    result.setDate(schedule.dayOfMonth);
+    if (result <= now) result.setMonth(result.getMonth() + 3);
+  }
+
+  return result;
+}
+
+function formatDaysUntil(date: Date): string {
+  const now = new Date();
+  const diff = Math.ceil((date.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Tomorrow";
+  return `${diff} days`;
+}
+
+export default function DashboardScreen() {
+  const insets = useSafeAreaInsets();
+  const {
+    profile,
+    allocation,
+    actualHoldings,
+    totalHoldings,
+    dcaSchedules,
+    tickers,
+    investmentLog,
+  } = useApp();
+
+  const ringSegments = useMemo(() => {
+    return (Object.keys(allocation) as Array<keyof AssetAllocation>).map((key) => ({
+      value: allocation[key],
+      color: ASSET_CLASS_COLORS[key],
+    }));
+  }, [allocation]);
+
+  const actualPercentages = useMemo(() => {
+    if (totalHoldings === 0) return null;
+    const result: Record<string, number> = {};
+    (Object.keys(actualHoldings) as Array<keyof AssetAllocation>).forEach((key) => {
+      result[key] = (actualHoldings[key] / totalHoldings) * 100;
+    });
+    return result;
+  }, [actualHoldings, totalHoldings]);
+
+  const nextSchedule = useMemo(() => {
+    const active = dcaSchedules.filter((s) => s.active);
+    if (active.length === 0) return null;
+    let nearest = active[0];
+    let nearestDate = getNextDCADate(nearest);
+    for (const s of active) {
+      const d = getNextDCADate(s);
+      if (d < nearestDate) {
+        nearest = s;
+        nearestDate = d;
+      }
+    }
+    return { schedule: nearest, date: nearestDate };
+  }, [dcaSchedules]);
+
+  const completedThisMonth = useMemo(() => {
+    const now = new Date();
+    return investmentLog.filter(
+      (e) =>
+        e.status === "completed" &&
+        new Date(e.date).getMonth() === now.getMonth() &&
+        new Date(e.date).getFullYear() === now.getFullYear()
+    ).length;
+  }, [investmentLog]);
+
+  const totalInvestedThisMonth = useMemo(() => {
+    const now = new Date();
+    return investmentLog
+      .filter(
+        (e) =>
+          e.status === "completed" &&
+          new Date(e.date).getMonth() === now.getMonth() &&
+          new Date(e.date).getFullYear() === now.getFullYear()
+      )
+      .reduce((sum, e) => sum + e.amount, 0);
+  }, [investmentLog]);
+
+  const curr = profile?.currency || "$";
+
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>Your Replit app will be here</Text>
-      <Text style={styles.text}>Please wait until we finish building it</Text>
+    <View style={styles.screen}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: Platform.OS === "web" ? 67 + 16 : insets.top + 16,
+            paddingBottom: Platform.OS === "web" ? 84 + 16 : 100,
+          },
+        ]}
+        contentInsetAdjustmentBehavior="automatic"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.header}>
+          <View>
+            <Text style={styles.greeting}>SteadyFolio</Text>
+            <Text style={styles.subtitle}>
+              {profile?.brokerage ? `via ${profile.brokerage}` : "Investment Tracker"}
+            </Text>
+          </View>
+          <Pressable
+            style={styles.settingsBtn}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              router.push("/(tabs)/settings");
+            }}
+          >
+            <Feather name="sliders" size={20} color={Colors.light.textSecondary} />
+          </Pressable>
+        </View>
+
+        <View style={styles.statsRow}>
+          <View style={styles.statCard}>
+            <Text style={styles.statLabel}>Net Worth</Text>
+            <Text style={styles.statValue}>
+              {curr}{totalHoldings.toLocaleString()}
+            </Text>
+          </View>
+          <View style={styles.statCard}>
+            <Text style={styles.statLabel}>This Month</Text>
+            <Text style={styles.statValue}>
+              {curr}{totalInvestedThisMonth.toLocaleString()}
+            </Text>
+          </View>
+          <View style={styles.statCard}>
+            <Text style={styles.statLabel}>Completed</Text>
+            <Text style={styles.statValue}>{completedThisMonth}</Text>
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Target Allocation</Text>
+          <View style={styles.chartRow}>
+            <RingChart segments={ringSegments} size={140} strokeWidth={12}>
+              <Text style={styles.chartCenter}>
+                {(Object.keys(allocation) as Array<keyof AssetAllocation>).filter(
+                  (k) => allocation[k] > 0
+                ).length}
+              </Text>
+              <Text style={styles.chartCenterSub}>classes</Text>
+            </RingChart>
+            <View style={styles.legendCol}>
+              {(Object.keys(allocation) as Array<keyof AssetAllocation>).map((key) =>
+                allocation[key] > 0 ? (
+                  <View key={key} style={styles.legendItem}>
+                    <View style={[styles.legendDot, { backgroundColor: ASSET_CLASS_COLORS[key] }]} />
+                    <Text style={styles.legendLabel}>{ASSET_CLASS_LABELS[key]}</Text>
+                    <Text style={styles.legendValue}>{allocation[key]}%</Text>
+                  </View>
+                ) : null
+              )}
+            </View>
+          </View>
+        </View>
+
+        {totalHoldings > 0 && actualPercentages && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Current vs Target</Text>
+            {(Object.keys(allocation) as Array<keyof AssetAllocation>).map((key) =>
+              allocation[key] > 0 || actualHoldings[key] > 0 ? (
+                <AllocationBar
+                  key={key}
+                  label={ASSET_CLASS_LABELS[key]}
+                  target={allocation[key]}
+                  actual={actualPercentages[key] || 0}
+                  color={ASSET_CLASS_COLORS[key]}
+                  amount={actualHoldings[key]}
+                  currency={curr}
+                />
+              ) : null
+            )}
+          </View>
+        )}
+
+        {nextSchedule && (
+          <View style={styles.nextDcaCard}>
+            <View style={styles.nextDcaTop}>
+              <View style={styles.nextDcaIcon}>
+                <Ionicons name="calendar" size={20} color={Colors.light.tint} />
+              </View>
+              <View style={styles.nextDcaInfo}>
+                <Text style={styles.nextDcaLabel}>Next Investment</Text>
+                <Text style={styles.nextDcaDate}>
+                  {formatDaysUntil(nextSchedule.date)} - {nextSchedule.date.toLocaleDateString()}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.nextDcaBottom}>
+              <Text style={styles.nextDcaAmount}>
+                {curr}{nextSchedule.schedule.amount.toLocaleString()}
+              </Text>
+              <Text style={styles.nextDcaFreq}>
+                {FREQ_LABELS[nextSchedule.schedule.frequency]}
+              </Text>
+            </View>
+            {tickers.length > 0 && (
+              <View style={styles.tickerPreview}>
+                {tickers.slice(0, 4).map((t) => (
+                  <View key={t.id} style={styles.tickerChip}>
+                    <Text style={styles.tickerChipText}>
+                      {t.symbol} {t.allocation}%
+                    </Text>
+                  </View>
+                ))}
+                {tickers.length > 4 && (
+                  <Text style={styles.moreText}>+{tickers.length - 4} more</Text>
+                )}
+              </View>
+            )}
+          </View>
+        )}
+
+        {!nextSchedule && (
+          <Pressable
+            style={styles.setupCard}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              router.push("/(tabs)/invest");
+            }}
+          >
+            <Ionicons name="add-circle-outline" size={32} color={Colors.light.tint} />
+            <Text style={styles.setupText}>Set up your first DCA schedule</Text>
+            <Feather name="arrow-right" size={18} color={Colors.light.textSecondary} />
+          </Pressable>
+        )}
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
+    backgroundColor: Colors.light.background,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+  },
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 20,
+  },
+  greeting: {
+    fontSize: 28,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+  },
+  subtitle: {
+    fontSize: 14,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginTop: 2,
+  },
+  settingsBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: Colors.light.card,
     alignItems: "center",
     justifyContent: "center",
+    borderWidth: 1,
+    borderColor: Colors.light.cardBorder,
+  },
+  statsRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 20,
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: Colors.light.card,
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: Colors.light.cardBorder,
+  },
+  statLabel: {
+    fontSize: 11,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+    marginBottom: 4,
+    textTransform: "uppercase" as const,
+    letterSpacing: 0.5,
+  },
+  statValue: {
+    fontSize: 17,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+  },
+  card: {
+    backgroundColor: Colors.light.card,
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: Colors.light.cardBorder,
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+    marginBottom: 16,
+  },
+  chartRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 20,
+  },
+  chartCenter: {
+    fontSize: 28,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+  },
+  chartCenterSub: {
+    fontSize: 11,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginTop: -2,
+  },
+  legendCol: {
+    flex: 1,
+    gap: 6,
+  },
+  legendItem: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 8,
   },
-  title: {
-    fontSize: 20,
-    fontWeight: "bold",
+  legendDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
-  text: {
-    fontSize: 16,
-    textAlign: "center",
-    paddingHorizontal: 20,
+  legendLabel: {
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    flex: 1,
+  },
+  legendValue: {
+    fontSize: 13,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  nextDcaCard: {
+    backgroundColor: Colors.light.navy,
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 16,
+  },
+  nextDcaTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginBottom: 14,
+  },
+  nextDcaIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: "rgba(0, 201, 167, 0.15)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  nextDcaInfo: {
+    flex: 1,
+  },
+  nextDcaLabel: {
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: "rgba(255,255,255,0.6)",
+  },
+  nextDcaDate: {
+    fontSize: 15,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.white,
+    marginTop: 2,
+  },
+  nextDcaBottom: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "baseline",
+  },
+  nextDcaAmount: {
+    fontSize: 26,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.tint,
+  },
+  nextDcaFreq: {
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: "rgba(255,255,255,0.5)",
+  },
+  tickerPreview: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginTop: 14,
+  },
+  tickerChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: "rgba(255,255,255,0.1)",
+  },
+  tickerChipText: {
+    fontSize: 12,
+    fontFamily: "DMSans_600SemiBold",
+    color: "rgba(255,255,255,0.8)",
+  },
+  moreText: {
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: "rgba(255,255,255,0.4)",
+    alignSelf: "center",
+  },
+  setupCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: Colors.light.card,
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: Colors.light.cardBorder,
+    borderStyle: "dashed",
+  },
+  setupText: {
+    flex: 1,
+    fontSize: 14,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
   },
 });

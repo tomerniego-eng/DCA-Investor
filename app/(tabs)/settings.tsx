@@ -1,0 +1,628 @@
+import React, { useState } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  Pressable,
+  TextInput,
+  Modal,
+  Alert,
+  Platform,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Ionicons, Feather } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
+import Colors from "@/constants/colors";
+import { useApp } from "@/lib/AppContext";
+import { AllocationBar } from "@/components/AllocationBar";
+import {
+  BROKERAGES,
+  ASSET_CLASS_LABELS,
+  ASSET_CLASS_COLORS,
+  AssetAllocation,
+  ActualHoldings,
+} from "@/lib/storage";
+
+export default function SettingsScreen() {
+  const insets = useSafeAreaInsets();
+  const {
+    profile,
+    setProfile,
+    allocation,
+    setAllocation,
+    actualHoldings,
+    setActualHoldings,
+    totalHoldings,
+  } = useApp();
+
+  const [showEditProfile, setShowEditProfile] = useState(false);
+  const [showEditAllocation, setShowEditAllocation] = useState(false);
+  const [showEditHoldings, setShowEditHoldings] = useState(false);
+
+  const [editIncome, setEditIncome] = useState(profile?.afterTaxIncome?.toString() || "");
+  const [editBrokerage, setEditBrokerage] = useState(profile?.brokerage || "");
+  const [editCurrency, setEditCurrency] = useState(profile?.currency || "$");
+  const [editAlloc, setEditAlloc] = useState<AssetAllocation>({ ...allocation });
+  const [editHoldings, setEditHoldings] = useState<ActualHoldings>({ ...actualHoldings });
+
+  const curr = profile?.currency || "$";
+  const allocTotal = Object.values(editAlloc).reduce((s, v) => s + v, 0);
+
+  const saveProfile = async () => {
+    await setProfile({
+      afterTaxIncome: parseFloat(editIncome) || 0,
+      brokerage: editBrokerage,
+      currency: editCurrency,
+    });
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setShowEditProfile(false);
+  };
+
+  const saveAllocation = async () => {
+    await setAllocation(editAlloc);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setShowEditAllocation(false);
+  };
+
+  const saveHoldings = async () => {
+    await setActualHoldings(editHoldings);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setShowEditHoldings(false);
+  };
+
+  const actualPercentages = totalHoldings > 0
+    ? Object.fromEntries(
+        (Object.keys(actualHoldings) as Array<keyof ActualHoldings>).map((k) => [
+          k,
+          (actualHoldings[k] / totalHoldings) * 100,
+        ])
+      )
+    : null;
+
+  return (
+    <View style={styles.screen}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: Platform.OS === "web" ? 67 + 16 : insets.top + 16,
+            paddingBottom: Platform.OS === "web" ? 84 + 16 : 100,
+          },
+        ]}
+        contentInsetAdjustmentBehavior="automatic"
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={styles.pageTitle}>Settings</Text>
+
+        <Pressable
+          style={styles.card}
+          onPress={() => {
+            setEditIncome(profile?.afterTaxIncome?.toString() || "");
+            setEditBrokerage(profile?.brokerage || "");
+            setEditCurrency(profile?.currency || "$");
+            setShowEditProfile(true);
+          }}
+        >
+          <View style={styles.cardRow}>
+            <View style={styles.cardIcon}>
+              <Feather name="user" size={18} color={Colors.light.tint} />
+            </View>
+            <View style={styles.cardInfo}>
+              <Text style={styles.cardLabel}>Profile</Text>
+              <Text style={styles.cardDesc}>
+                {curr}{(profile?.afterTaxIncome || 0).toLocaleString()}/mo
+                {profile?.brokerage ? ` via ${profile.brokerage}` : ""}
+              </Text>
+            </View>
+            <Feather name="chevron-right" size={18} color={Colors.light.gray300} />
+          </View>
+        </Pressable>
+
+        <Pressable
+          style={styles.card}
+          onPress={() => {
+            setEditAlloc({ ...allocation });
+            setShowEditAllocation(true);
+          }}
+        >
+          <View style={styles.cardRow}>
+            <View style={styles.cardIcon}>
+              <Ionicons name="pie-chart" size={18} color={Colors.light.accent} />
+            </View>
+            <View style={styles.cardInfo}>
+              <Text style={styles.cardLabel}>Target Allocation</Text>
+              <Text style={styles.cardDesc}>
+                {(Object.keys(allocation) as Array<keyof AssetAllocation>)
+                  .filter((k) => allocation[k] > 0)
+                  .map((k) => `${ASSET_CLASS_LABELS[k]} ${allocation[k]}%`)
+                  .join(", ")}
+              </Text>
+            </View>
+            <Feather name="chevron-right" size={18} color={Colors.light.gray300} />
+          </View>
+        </Pressable>
+
+        <Pressable
+          style={styles.card}
+          onPress={() => {
+            setEditHoldings({ ...actualHoldings });
+            setShowEditHoldings(true);
+          }}
+        >
+          <View style={styles.cardRow}>
+            <View style={styles.cardIcon}>
+              <Ionicons name="wallet" size={18} color="#9B59B6" />
+            </View>
+            <View style={styles.cardInfo}>
+              <Text style={styles.cardLabel}>Update Holdings</Text>
+              <Text style={styles.cardDesc}>
+                Total: {curr}{totalHoldings.toLocaleString()}
+              </Text>
+            </View>
+            <Feather name="chevron-right" size={18} color={Colors.light.gray300} />
+          </View>
+        </Pressable>
+
+        {totalHoldings > 0 && actualPercentages && (
+          <View style={styles.holdingsCard}>
+            <Text style={styles.holdingsTitle}>Portfolio Breakdown</Text>
+            {(Object.keys(allocation) as Array<keyof AssetAllocation>).map((key) =>
+              allocation[key] > 0 || actualHoldings[key] > 0 ? (
+                <AllocationBar
+                  key={key}
+                  label={ASSET_CLASS_LABELS[key]}
+                  target={allocation[key]}
+                  actual={actualPercentages[key] || 0}
+                  color={ASSET_CLASS_COLORS[key]}
+                  amount={actualHoldings[key]}
+                  currency={curr}
+                />
+              ) : null
+            )}
+          </View>
+        )}
+
+        <View style={styles.aboutCard}>
+          <Text style={styles.aboutTitle}>SteadyFolio</Text>
+          <Text style={styles.aboutDesc}>
+            A defensive investor's companion for tracking DCA strategies, asset allocations, and spending budgets.
+          </Text>
+          <Text style={styles.version}>v1.0.0</Text>
+        </View>
+      </ScrollView>
+
+      <Modal visible={showEditProfile} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Edit Profile</Text>
+              <Pressable onPress={() => setShowEditProfile(false)}>
+                <Feather name="x" size={24} color={Colors.light.text} />
+              </Pressable>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Text style={styles.fieldLabel}>After-Tax Income</Text>
+              <View style={styles.amountRow}>
+                <Pressable
+                  style={styles.currencyBtn}
+                  onPress={() =>
+                    setEditCurrency(editCurrency === "$" ? "€" : editCurrency === "€" ? "£" : "$")
+                  }
+                >
+                  <Text style={styles.currencyText}>{editCurrency}</Text>
+                </Pressable>
+                <TextInput
+                  style={styles.amountInput}
+                  value={editIncome}
+                  onChangeText={setEditIncome}
+                  keyboardType="numeric"
+                  placeholder="5,000"
+                  placeholderTextColor={Colors.light.gray300}
+                />
+              </View>
+
+              <Text style={styles.fieldLabel}>Brokerage</Text>
+              {BROKERAGES.map((b) => (
+                <Pressable
+                  key={b}
+                  style={[styles.brokerOption, editBrokerage === b && styles.brokerOptionActive]}
+                  onPress={() => setEditBrokerage(b)}
+                >
+                  <Text style={[styles.brokerText, editBrokerage === b && styles.brokerTextActive]}>
+                    {b}
+                  </Text>
+                  {editBrokerage === b && (
+                    <Ionicons name="checkmark" size={18} color={Colors.light.tint} />
+                  )}
+                </Pressable>
+              ))}
+
+              <Pressable style={styles.saveBtn} onPress={saveProfile}>
+                <Text style={styles.saveBtnText}>Save</Text>
+              </Pressable>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={showEditAllocation} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Target Allocation</Text>
+              <Pressable onPress={() => setShowEditAllocation(false)}>
+                <Feather name="x" size={24} color={Colors.light.text} />
+              </Pressable>
+            </View>
+            <View style={[styles.totalBadge, allocTotal === 100 ? styles.totalOk : styles.totalWarn]}>
+              <Text style={[styles.totalText, allocTotal === 100 ? styles.totalTextOk : styles.totalTextWarn]}>
+                Total: {allocTotal}%
+              </Text>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {(Object.keys(editAlloc) as Array<keyof AssetAllocation>).map((key) => (
+                <View key={key} style={styles.allocRow}>
+                  <View style={styles.allocLabel}>
+                    <View style={[styles.allocDot, { backgroundColor: ASSET_CLASS_COLORS[key] }]} />
+                    <Text style={styles.allocLabelText}>{ASSET_CLASS_LABELS[key]}</Text>
+                  </View>
+                  <View style={styles.allocInputWrap}>
+                    <TextInput
+                      style={styles.allocInput}
+                      value={editAlloc[key].toString()}
+                      onChangeText={(v) => {
+                        const num = parseInt(v) || 0;
+                        setEditAlloc((prev) => ({ ...prev, [key]: Math.min(num, 100) }));
+                      }}
+                      keyboardType="numeric"
+                      maxLength={3}
+                    />
+                    <Text style={styles.allocPercent}>%</Text>
+                  </View>
+                </View>
+              ))}
+              <Pressable
+                style={[styles.saveBtn, allocTotal !== 100 && styles.saveBtnDisabled]}
+                onPress={saveAllocation}
+                disabled={allocTotal !== 100}
+              >
+                <Text style={styles.saveBtnText}>Save Allocation</Text>
+              </Pressable>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={showEditHoldings} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Update Holdings</Text>
+              <Pressable onPress={() => setShowEditHoldings(false)}>
+                <Feather name="x" size={24} color={Colors.light.text} />
+              </Pressable>
+            </View>
+            <Text style={styles.holdingsDesc}>
+              Enter the current value of your holdings in each asset class.
+            </Text>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {(Object.keys(editHoldings) as Array<keyof ActualHoldings>).map((key) => (
+                <View key={key} style={styles.holdingRow}>
+                  <View style={styles.holdingLabel}>
+                    <View style={[styles.allocDot, { backgroundColor: ASSET_CLASS_COLORS[key] }]} />
+                    <Text style={styles.allocLabelText}>{ASSET_CLASS_LABELS[key]}</Text>
+                  </View>
+                  <View style={styles.holdingInputWrap}>
+                    <Text style={styles.holdingCurr}>{curr}</Text>
+                    <TextInput
+                      style={styles.holdingInput}
+                      value={editHoldings[key].toString()}
+                      onChangeText={(v) => {
+                        const num = parseFloat(v) || 0;
+                        setEditHoldings((prev) => ({ ...prev, [key]: num }));
+                      }}
+                      keyboardType="numeric"
+                      placeholder="0"
+                      placeholderTextColor={Colors.light.gray300}
+                    />
+                  </View>
+                </View>
+              ))}
+              <Pressable style={styles.saveBtn} onPress={saveHoldings}>
+                <Text style={styles.saveBtnText}>Save Holdings</Text>
+              </Pressable>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: Colors.light.background,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+  },
+  pageTitle: {
+    fontSize: 28,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+    marginBottom: 20,
+  },
+  card: {
+    backgroundColor: Colors.light.card,
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: Colors.light.cardBorder,
+  },
+  cardRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+  },
+  cardIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: Colors.light.inputBg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cardInfo: {
+    flex: 1,
+  },
+  cardLabel: {
+    fontSize: 15,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  cardDesc: {
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginTop: 2,
+  },
+  holdingsCard: {
+    backgroundColor: Colors.light.card,
+    borderRadius: 16,
+    padding: 20,
+    marginTop: 10,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: Colors.light.cardBorder,
+  },
+  holdingsTitle: {
+    fontSize: 16,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+    marginBottom: 16,
+  },
+  aboutCard: {
+    backgroundColor: Colors.light.card,
+    borderRadius: 14,
+    padding: 20,
+    marginTop: 10,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: Colors.light.cardBorder,
+  },
+  aboutTitle: {
+    fontSize: 18,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+    marginBottom: 6,
+  },
+  aboutDesc: {
+    fontSize: 13,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    textAlign: "center",
+    lineHeight: 20,
+    marginBottom: 8,
+  },
+  version: {
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.gray300,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "flex-end",
+  },
+  modalContainer: {
+    backgroundColor: Colors.light.white,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    maxHeight: "85%",
+    padding: 20,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 16,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+  },
+  fieldLabel: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+    marginBottom: 8,
+    marginTop: 16,
+  },
+  amountRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  currencyBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    backgroundColor: Colors.light.inputBg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  currencyText: {
+    fontSize: 18,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.tint,
+  },
+  amountInput: {
+    flex: 1,
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: Colors.light.inputBg,
+    paddingHorizontal: 16,
+    fontSize: 18,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  brokerOption: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    marginBottom: 4,
+  },
+  brokerOptionActive: {
+    backgroundColor: Colors.light.emeraldMuted,
+  },
+  brokerText: {
+    fontSize: 14,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.text,
+  },
+  brokerTextActive: {
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.tintDark,
+  },
+  totalBadge: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 20,
+    marginBottom: 12,
+  },
+  totalOk: { backgroundColor: Colors.light.emeraldMuted },
+  totalWarn: { backgroundColor: Colors.light.dangerMuted },
+  totalText: { fontSize: 12, fontFamily: "DMSans_600SemiBold" },
+  totalTextOk: { color: Colors.light.tintDark },
+  totalTextWarn: { color: Colors.light.danger },
+  allocRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.gray100,
+  },
+  allocLabel: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    flex: 1,
+  },
+  allocDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  allocLabelText: {
+    fontSize: 14,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.text,
+  },
+  allocInputWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  allocInput: {
+    width: 48,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: Colors.light.inputBg,
+    textAlign: "center",
+    fontSize: 15,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  allocPercent: {
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+  },
+  holdingsDesc: {
+    fontSize: 13,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginBottom: 16,
+    lineHeight: 20,
+  },
+  holdingRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.gray100,
+  },
+  holdingLabel: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    flex: 1,
+  },
+  holdingInputWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  holdingCurr: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.tint,
+  },
+  holdingInput: {
+    width: 100,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: Colors.light.inputBg,
+    paddingHorizontal: 10,
+    fontSize: 15,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+    textAlign: "right",
+  },
+  saveBtn: {
+    height: 52,
+    borderRadius: 14,
+    backgroundColor: Colors.light.tint,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 20,
+  },
+  saveBtnDisabled: {
+    opacity: 0.4,
+  },
+  saveBtnText: {
+    fontSize: 16,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.white,
+  },
+});

@@ -1,0 +1,230 @@
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, ReactNode } from "react";
+import {
+  AppStorage,
+  UserProfile,
+  AssetAllocation,
+  Ticker,
+  DCASchedule,
+  SpendingCategory,
+  ActualHoldings,
+  InvestmentLogEntry,
+  SpendingLogEntry,
+  DEFAULT_ALLOCATION,
+  DEFAULT_HOLDINGS,
+  DEFAULT_SPENDING,
+} from "./storage";
+import * as Crypto from "expo-crypto";
+
+interface AppContextValue {
+  loading: boolean;
+  onboardingDone: boolean;
+  setOnboardingDone: (v: boolean) => Promise<void>;
+  profile: UserProfile | null;
+  setProfile: (p: UserProfile) => Promise<void>;
+  allocation: AssetAllocation;
+  setAllocation: (a: AssetAllocation) => Promise<void>;
+  tickers: Ticker[];
+  addTicker: (symbol: string, name: string) => Promise<void>;
+  removeTicker: (id: string) => Promise<void>;
+  updateTickerAllocations: (updates: { id: string; allocation: number }[]) => Promise<void>;
+  dcaSchedules: DCASchedule[];
+  addDCASchedule: (s: Omit<DCASchedule, "id" | "createdAt">) => Promise<void>;
+  updateDCASchedule: (id: string, updates: Partial<DCASchedule>) => Promise<void>;
+  removeDCASchedule: (id: string) => Promise<void>;
+  spendingBudget: SpendingCategory[];
+  setSpendingBudget: (b: SpendingCategory[]) => Promise<void>;
+  actualHoldings: ActualHoldings;
+  setActualHoldings: (h: ActualHoldings) => Promise<void>;
+  investmentLog: InvestmentLogEntry[];
+  addInvestmentLog: (entry: Omit<InvestmentLogEntry, "id">) => Promise<void>;
+  updateInvestmentLog: (id: string, updates: Partial<InvestmentLogEntry>) => Promise<void>;
+  spendingLog: SpendingLogEntry[];
+  addSpendingLog: (entry: Omit<SpendingLogEntry, "id">) => Promise<void>;
+  totalHoldings: number;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [loading, setLoading] = useState(true);
+  const [onboardingDone, setOnboardingDoneState] = useState(false);
+  const [profile, setProfileState] = useState<UserProfile | null>(null);
+  const [allocation, setAllocationState] = useState<AssetAllocation>(DEFAULT_ALLOCATION);
+  const [tickers, setTickersState] = useState<Ticker[]>([]);
+  const [dcaSchedules, setDCASchedulesState] = useState<DCASchedule[]>([]);
+  const [spendingBudget, setSpendingBudgetState] = useState<SpendingCategory[]>(DEFAULT_SPENDING);
+  const [actualHoldings, setActualHoldingsState] = useState<ActualHoldings>(DEFAULT_HOLDINGS);
+  const [investmentLog, setInvestmentLogState] = useState<InvestmentLogEntry[]>([]);
+  const [spendingLog, setSpendingLogState] = useState<SpendingLogEntry[]>([]);
+
+  useEffect(() => {
+    (async () => {
+      const [ob, pr, al, ti, ds, sb, ah, il, sl] = await Promise.all([
+        AppStorage.isOnboardingDone(),
+        AppStorage.getProfile(),
+        AppStorage.getAllocation(),
+        AppStorage.getTickers(),
+        AppStorage.getDCASchedules(),
+        AppStorage.getSpendingBudget(),
+        AppStorage.getActualHoldings(),
+        AppStorage.getInvestmentLog(),
+        AppStorage.getSpendingLog(),
+      ]);
+      setOnboardingDoneState(ob);
+      setProfileState(pr);
+      setAllocationState(al);
+      setTickersState(ti);
+      setDCASchedulesState(ds);
+      setSpendingBudgetState(sb);
+      setActualHoldingsState(ah);
+      setInvestmentLogState(il);
+      setSpendingLogState(sl);
+      setLoading(false);
+    })();
+  }, []);
+
+  const setOnboardingDone = useCallback(async (v: boolean) => {
+    setOnboardingDoneState(v);
+    await AppStorage.setOnboardingDone(v);
+  }, []);
+
+  const setProfile = useCallback(async (p: UserProfile) => {
+    setProfileState(p);
+    await AppStorage.setProfile(p);
+  }, []);
+
+  const setAllocation = useCallback(async (a: AssetAllocation) => {
+    setAllocationState(a);
+    await AppStorage.setAllocation(a);
+  }, []);
+
+  const addTicker = useCallback(async (symbol: string, name: string) => {
+    const newTicker: Ticker = {
+      id: Crypto.randomUUID(),
+      symbol: symbol.toUpperCase(),
+      name,
+      allocation: 0,
+    };
+    const updated = [...tickers, newTicker];
+    setTickersState(updated);
+    await AppStorage.setTickers(updated);
+  }, [tickers]);
+
+  const removeTicker = useCallback(async (id: string) => {
+    const updated = tickers.filter((t) => t.id !== id);
+    setTickersState(updated);
+    await AppStorage.setTickers(updated);
+  }, [tickers]);
+
+  const updateTickerAllocations = useCallback(async (updates: { id: string; allocation: number }[]) => {
+    const updated = tickers.map((t) => {
+      const u = updates.find((u) => u.id === t.id);
+      return u ? { ...t, allocation: u.allocation } : t;
+    });
+    setTickersState(updated);
+    await AppStorage.setTickers(updated);
+  }, [tickers]);
+
+  const addDCASchedule = useCallback(async (s: Omit<DCASchedule, "id" | "createdAt">) => {
+    const newSchedule: DCASchedule = {
+      ...s,
+      id: Crypto.randomUUID(),
+      createdAt: new Date().toISOString(),
+    };
+    const updated = [...dcaSchedules, newSchedule];
+    setDCASchedulesState(updated);
+    await AppStorage.setDCASchedules(updated);
+  }, [dcaSchedules]);
+
+  const updateDCASchedule = useCallback(async (id: string, updates: Partial<DCASchedule>) => {
+    const updated = dcaSchedules.map((s) => (s.id === id ? { ...s, ...updates } : s));
+    setDCASchedulesState(updated);
+    await AppStorage.setDCASchedules(updated);
+  }, [dcaSchedules]);
+
+  const removeDCASchedule = useCallback(async (id: string) => {
+    const updated = dcaSchedules.filter((s) => s.id !== id);
+    setDCASchedulesState(updated);
+    await AppStorage.setDCASchedules(updated);
+  }, [dcaSchedules]);
+
+  const setSpendingBudget = useCallback(async (b: SpendingCategory[]) => {
+    setSpendingBudgetState(b);
+    await AppStorage.setSpendingBudget(b);
+  }, []);
+
+  const setActualHoldings = useCallback(async (h: ActualHoldings) => {
+    setActualHoldingsState(h);
+    await AppStorage.setActualHoldings(h);
+  }, []);
+
+  const addInvestmentLog = useCallback(async (entry: Omit<InvestmentLogEntry, "id">) => {
+    const newEntry: InvestmentLogEntry = { ...entry, id: Crypto.randomUUID() };
+    const updated = [newEntry, ...investmentLog];
+    setInvestmentLogState(updated);
+    await AppStorage.setInvestmentLog(updated);
+  }, [investmentLog]);
+
+  const updateInvestmentLog = useCallback(async (id: string, updates: Partial<InvestmentLogEntry>) => {
+    const updated = investmentLog.map((e) => (e.id === id ? { ...e, ...updates } : e));
+    setInvestmentLogState(updated);
+    await AppStorage.setInvestmentLog(updated);
+  }, [investmentLog]);
+
+  const addSpendingLog = useCallback(async (entry: Omit<SpendingLogEntry, "id">) => {
+    const newEntry: SpendingLogEntry = { ...entry, id: Crypto.randomUUID() };
+    const updated = [newEntry, ...spendingLog];
+    setSpendingLogState(updated);
+    await AppStorage.setSpendingLog(updated);
+  }, [spendingLog]);
+
+  const totalHoldings = useMemo(() => {
+    return Object.values(actualHoldings).reduce((sum, v) => sum + v, 0);
+  }, [actualHoldings]);
+
+  const value = useMemo(
+    () => ({
+      loading,
+      onboardingDone,
+      setOnboardingDone,
+      profile,
+      setProfile,
+      allocation,
+      setAllocation,
+      tickers,
+      addTicker,
+      removeTicker,
+      updateTickerAllocations,
+      dcaSchedules,
+      addDCASchedule,
+      updateDCASchedule,
+      removeDCASchedule,
+      spendingBudget,
+      setSpendingBudget,
+      actualHoldings,
+      setActualHoldings,
+      investmentLog,
+      addInvestmentLog,
+      updateInvestmentLog,
+      spendingLog,
+      addSpendingLog,
+      totalHoldings,
+    }),
+    [
+      loading, onboardingDone, setOnboardingDone, profile, setProfile,
+      allocation, setAllocation, tickers, addTicker, removeTicker,
+      updateTickerAllocations, dcaSchedules, addDCASchedule, updateDCASchedule,
+      removeDCASchedule, spendingBudget, setSpendingBudget, actualHoldings,
+      setActualHoldings, investmentLog, addInvestmentLog, updateInvestmentLog,
+      spendingLog, addSpendingLog, totalHoldings,
+    ]
+  );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error("useApp must be used within AppProvider");
+  return ctx;
+}

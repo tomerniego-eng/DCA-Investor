@@ -1,0 +1,871 @@
+import React, { useState, useMemo } from "react";
+import {
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  Pressable,
+  TextInput,
+  Alert,
+  Platform,
+  Modal,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Ionicons, Feather } from "@expo/vector-icons";
+import * as Haptics from "expo-haptics";
+import Colors from "@/constants/colors";
+import { useApp } from "@/lib/AppContext";
+import { DCAFrequency, InvestmentLogEntry } from "@/lib/storage";
+
+const FREQ_OPTIONS: { label: string; value: DCAFrequency }[] = [
+  { label: "Weekly", value: "weekly" },
+  { label: "Bi-weekly", value: "biweekly" },
+  { label: "Monthly", value: "monthly" },
+  { label: "Quarterly", value: "quarterly" },
+];
+
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+const POPULAR_TICKERS = [
+  { symbol: "SPY", name: "S&P 500 ETF" },
+  { symbol: "VOO", name: "Vanguard S&P 500" },
+  { symbol: "VTI", name: "Total Stock Market" },
+  { symbol: "QQQ", name: "Nasdaq-100 ETF" },
+  { symbol: "AAPL", name: "Apple Inc." },
+  { symbol: "MSFT", name: "Microsoft Corp." },
+  { symbol: "GOOGL", name: "Alphabet Inc." },
+  { symbol: "AMZN", name: "Amazon.com" },
+  { symbol: "NVDA", name: "NVIDIA Corp." },
+  { symbol: "TSLA", name: "Tesla Inc." },
+  { symbol: "BRK.B", name: "Berkshire Hathaway" },
+  { symbol: "VGT", name: "Vanguard Info Tech" },
+  { symbol: "SCHD", name: "Schwab Dividend" },
+  { symbol: "BND", name: "Total Bond Market" },
+  { symbol: "VNQ", name: "Real Estate ETF" },
+  { symbol: "GLD", name: "Gold ETF" },
+];
+
+export default function InvestScreen() {
+  const insets = useSafeAreaInsets();
+  const {
+    profile,
+    tickers,
+    addTicker,
+    removeTicker,
+    updateTickerAllocations,
+    dcaSchedules,
+    addDCASchedule,
+    updateDCASchedule,
+    removeDCASchedule,
+    investmentLog,
+    addInvestmentLog,
+    updateInvestmentLog,
+  } = useApp();
+
+  const [showAddTicker, setShowAddTicker] = useState(false);
+  const [tickerSearch, setTickerSearch] = useState("");
+  const [showAddSchedule, setShowAddSchedule] = useState(false);
+  const [schedAmount, setSchedAmount] = useState("");
+  const [schedFreq, setSchedFreq] = useState<DCAFrequency>("monthly");
+  const [schedDay, setSchedDay] = useState(1);
+  const [schedDayOfWeek, setSchedDayOfWeek] = useState(1);
+
+  const tickerTotal = useMemo(() => tickers.reduce((s, t) => s + t.allocation, 0), [tickers]);
+
+  const filteredTickers = useMemo(() => {
+    const q = tickerSearch.toUpperCase();
+    return POPULAR_TICKERS.filter(
+      (t) =>
+        (t.symbol.includes(q) || t.name.toUpperCase().includes(q)) &&
+        !tickers.find((ex) => ex.symbol === t.symbol)
+    );
+  }, [tickerSearch, tickers]);
+
+  const curr = profile?.currency || "$";
+
+  const handleAddSchedule = async () => {
+    const amount = parseFloat(schedAmount);
+    if (!amount || amount <= 0) return;
+    await addDCASchedule({
+      amount,
+      frequency: schedFreq,
+      dayOfWeek: schedDayOfWeek,
+      dayOfMonth: schedDay,
+      timeHour: 9,
+      timeMinute: 0,
+      active: true,
+    });
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setShowAddSchedule(false);
+    setSchedAmount("");
+  };
+
+  const handleLogInvestment = async (scheduleId: string) => {
+    const schedule = dcaSchedules.find((s) => s.id === scheduleId);
+    if (!schedule) return;
+
+    const tickerAmounts = tickers.map((t) => ({
+      symbol: t.symbol,
+      amount: Math.round((schedule.amount * t.allocation) / 100 * 100) / 100,
+    }));
+
+    await addInvestmentLog({
+      date: new Date().toISOString(),
+      amount: schedule.amount,
+      tickers: tickerAmounts,
+      status: "completed",
+    });
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  };
+
+  return (
+    <View style={styles.screen}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingTop: Platform.OS === "web" ? 67 + 16 : insets.top + 16,
+            paddingBottom: Platform.OS === "web" ? 84 + 16 : 100,
+          },
+        ]}
+        contentInsetAdjustmentBehavior="automatic"
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={styles.pageTitle}>DCA Investing</Text>
+
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Tickers</Text>
+            <Pressable
+              style={styles.addBtn}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                setShowAddTicker(true);
+              }}
+            >
+              <Ionicons name="add" size={18} color={Colors.light.tint} />
+            </Pressable>
+          </View>
+
+          {tickers.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Feather name="bar-chart-2" size={32} color={Colors.light.gray300} />
+              <Text style={styles.emptyText}>Add tickers to start your DCA plan</Text>
+            </View>
+          ) : (
+            <>
+              <View style={[styles.totalBadge, tickerTotal === 100 ? styles.totalOk : styles.totalWarn]}>
+                <Text style={[styles.totalText, tickerTotal === 100 ? styles.totalTextOk : styles.totalTextWarn]}>
+                  Allocation: {tickerTotal}% / 100%
+                </Text>
+              </View>
+              {tickers.map((ticker) => (
+                <View key={ticker.id} style={styles.tickerRow}>
+                  <View style={styles.tickerInfo}>
+                    <Text style={styles.tickerSymbol}>{ticker.symbol}</Text>
+                    <Text style={styles.tickerName}>{ticker.name}</Text>
+                  </View>
+                  <View style={styles.tickerActions}>
+                    <View style={styles.allocInputWrap}>
+                      <TextInput
+                        style={styles.allocInput}
+                        value={ticker.allocation.toString()}
+                        onChangeText={(v) => {
+                          const num = parseInt(v) || 0;
+                          updateTickerAllocations([{ id: ticker.id, allocation: Math.min(num, 100) }]);
+                        }}
+                        keyboardType="numeric"
+                        maxLength={3}
+                      />
+                      <Text style={styles.allocPercent}>%</Text>
+                    </View>
+                    <Pressable
+                      onPress={() => {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                        removeTicker(ticker.id);
+                      }}
+                    >
+                      <Feather name="x" size={18} color={Colors.light.danger} />
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+            </>
+          )}
+        </View>
+
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>DCA Schedules</Text>
+            <Pressable
+              style={styles.addBtn}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                setShowAddSchedule(true);
+              }}
+            >
+              <Ionicons name="add" size={18} color={Colors.light.tint} />
+            </Pressable>
+          </View>
+
+          {dcaSchedules.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Feather name="clock" size={32} color={Colors.light.gray300} />
+              <Text style={styles.emptyText}>No DCA schedules yet</Text>
+            </View>
+          ) : (
+            dcaSchedules.map((schedule) => (
+              <View key={schedule.id} style={styles.scheduleCard}>
+                <View style={styles.scheduleTop}>
+                  <View style={styles.scheduleInfo}>
+                    <Text style={styles.scheduleAmount}>{curr}{schedule.amount.toLocaleString()}</Text>
+                    <Text style={styles.scheduleFreq}>
+                      {FREQ_OPTIONS.find((f) => f.value === schedule.frequency)?.label}
+                      {schedule.frequency === "weekly" || schedule.frequency === "biweekly"
+                        ? ` on ${DAY_NAMES[schedule.dayOfWeek]}`
+                        : ` on the ${schedule.dayOfMonth}${schedule.dayOfMonth === 1 ? "st" : schedule.dayOfMonth === 2 ? "nd" : schedule.dayOfMonth === 3 ? "rd" : "th"}`}
+                    </Text>
+                  </View>
+                  <View style={styles.scheduleActions}>
+                    <Pressable
+                      style={[styles.toggleBtn, schedule.active && styles.toggleBtnActive]}
+                      onPress={() => {
+                        updateDCASchedule(schedule.id, { active: !schedule.active });
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                      }}
+                    >
+                      <Text style={[styles.toggleText, schedule.active && styles.toggleTextActive]}>
+                        {schedule.active ? "Active" : "Paused"}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </View>
+                <View style={styles.scheduleBottom}>
+                  <Pressable
+                    style={styles.logBtn}
+                    onPress={() => handleLogInvestment(schedule.id)}
+                  >
+                    <Ionicons name="checkmark-circle" size={16} color={Colors.light.tint} />
+                    <Text style={styles.logBtnText}>Log Investment</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                      removeDCASchedule(schedule.id);
+                    }}
+                  >
+                    <Feather name="trash-2" size={16} color={Colors.light.danger} />
+                  </Pressable>
+                </View>
+              </View>
+            ))
+          )}
+        </View>
+
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Recent Activity</Text>
+          {investmentLog.length === 0 ? (
+            <View style={styles.emptyState}>
+              <Feather name="file-text" size={32} color={Colors.light.gray300} />
+              <Text style={styles.emptyText}>No investment history yet</Text>
+            </View>
+          ) : (
+            investmentLog.slice(0, 10).map((entry) => (
+              <View key={entry.id} style={styles.logEntry}>
+                <View style={[styles.logIcon, entry.status === "completed" ? styles.logIconDone : styles.logIconSkip]}>
+                  <Ionicons
+                    name={entry.status === "completed" ? "checkmark" : entry.status === "skipped" ? "close" : "time"}
+                    size={14}
+                    color={entry.status === "completed" ? Colors.light.tint : entry.status === "skipped" ? Colors.light.danger : Colors.light.accent}
+                  />
+                </View>
+                <View style={styles.logInfo}>
+                  <Text style={styles.logAmount}>{curr}{entry.amount.toLocaleString()}</Text>
+                  <Text style={styles.logDate}>{new Date(entry.date).toLocaleDateString()}</Text>
+                </View>
+                <View style={styles.logTickers}>
+                  {entry.tickers.slice(0, 3).map((t, i) => (
+                    <Text key={i} style={styles.logTickerText}>{t.symbol}</Text>
+                  ))}
+                </View>
+                {entry.status === "pending" && (
+                  <View style={styles.logActions}>
+                    <Pressable
+                      onPress={() => {
+                        updateInvestmentLog(entry.id, { status: "completed" });
+                        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                      }}
+                    >
+                      <Ionicons name="checkmark-circle" size={22} color={Colors.light.tint} />
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        updateInvestmentLog(entry.id, { status: "skipped" });
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                      }}
+                    >
+                      <Ionicons name="close-circle" size={22} color={Colors.light.danger} />
+                    </Pressable>
+                  </View>
+                )}
+              </View>
+            ))
+          )}
+        </View>
+      </ScrollView>
+
+      <Modal visible={showAddTicker} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Add Ticker</Text>
+              <Pressable onPress={() => setShowAddTicker(false)}>
+                <Feather name="x" size={24} color={Colors.light.text} />
+              </Pressable>
+            </View>
+            <TextInput
+              style={styles.searchInput}
+              value={tickerSearch}
+              onChangeText={setTickerSearch}
+              placeholder="Search tickers..."
+              placeholderTextColor={Colors.light.gray300}
+              autoFocus
+            />
+            <ScrollView style={styles.tickerList} showsVerticalScrollIndicator={false}>
+              {filteredTickers.map((t) => (
+                <Pressable
+                  key={t.symbol}
+                  style={styles.tickerOption}
+                  onPress={async () => {
+                    await addTicker(t.symbol, t.name);
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    setShowAddTicker(false);
+                    setTickerSearch("");
+                  }}
+                >
+                  <View>
+                    <Text style={styles.tickerOptSymbol}>{t.symbol}</Text>
+                    <Text style={styles.tickerOptName}>{t.name}</Text>
+                  </View>
+                  <Ionicons name="add-circle-outline" size={22} color={Colors.light.tint} />
+                </Pressable>
+              ))}
+              {tickerSearch.length > 0 && filteredTickers.length === 0 && (
+                <Pressable
+                  style={styles.tickerOption}
+                  onPress={async () => {
+                    await addTicker(tickerSearch.toUpperCase(), tickerSearch.toUpperCase());
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    setShowAddTicker(false);
+                    setTickerSearch("");
+                  }}
+                >
+                  <View>
+                    <Text style={styles.tickerOptSymbol}>{tickerSearch.toUpperCase()}</Text>
+                    <Text style={styles.tickerOptName}>Custom ticker</Text>
+                  </View>
+                  <Ionicons name="add-circle-outline" size={22} color={Colors.light.tint} />
+                </Pressable>
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={showAddSchedule} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>New DCA Schedule</Text>
+              <Pressable onPress={() => setShowAddSchedule(false)}>
+                <Feather name="x" size={24} color={Colors.light.text} />
+              </Pressable>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Text style={styles.fieldLabel}>Amount per investment</Text>
+              <View style={styles.amountRow}>
+                <Text style={styles.amountCurr}>{curr}</Text>
+                <TextInput
+                  style={styles.amountInput}
+                  value={schedAmount}
+                  onChangeText={setSchedAmount}
+                  placeholder="500"
+                  placeholderTextColor={Colors.light.gray300}
+                  keyboardType="numeric"
+                />
+              </View>
+
+              <Text style={styles.fieldLabel}>Frequency</Text>
+              <View style={styles.freqRow}>
+                {FREQ_OPTIONS.map((opt) => (
+                  <Pressable
+                    key={opt.value}
+                    style={[styles.freqChip, schedFreq === opt.value && styles.freqChipActive]}
+                    onPress={() => setSchedFreq(opt.value)}
+                  >
+                    <Text style={[styles.freqChipText, schedFreq === opt.value && styles.freqChipTextActive]}>
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              {(schedFreq === "weekly" || schedFreq === "biweekly") && (
+                <>
+                  <Text style={styles.fieldLabel}>Day of Week</Text>
+                  <View style={styles.dayRow}>
+                    {DAY_NAMES.map((d, i) => (
+                      <Pressable
+                        key={d}
+                        style={[styles.dayChip, schedDayOfWeek === i && styles.dayChipActive]}
+                        onPress={() => setSchedDayOfWeek(i)}
+                      >
+                        <Text style={[styles.dayChipText, schedDayOfWeek === i && styles.dayChipTextActive]}>
+                          {d}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </>
+              )}
+
+              {(schedFreq === "monthly" || schedFreq === "quarterly") && (
+                <>
+                  <Text style={styles.fieldLabel}>Day of Month</Text>
+                  <View style={styles.dayMonthRow}>
+                    {[1, 5, 10, 15, 20, 25].map((d) => (
+                      <Pressable
+                        key={d}
+                        style={[styles.dayChip, schedDay === d && styles.dayChipActive]}
+                        onPress={() => setSchedDay(d)}
+                      >
+                        <Text style={[styles.dayChipText, schedDay === d && styles.dayChipTextActive]}>
+                          {d}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </>
+              )}
+
+              <Pressable
+                style={[styles.saveBtn, (!schedAmount || parseFloat(schedAmount) <= 0) && styles.saveBtnDisabled]}
+                onPress={handleAddSchedule}
+                disabled={!schedAmount || parseFloat(schedAmount) <= 0}
+              >
+                <Text style={styles.saveBtnText}>Create Schedule</Text>
+              </Pressable>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: Colors.light.background,
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
+  },
+  pageTitle: {
+    fontSize: 28,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+    marginBottom: 20,
+  },
+  section: {
+    marginBottom: 24,
+  },
+  sectionHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+  },
+  addBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: Colors.light.emeraldMuted,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emptyState: {
+    alignItems: "center",
+    paddingVertical: 32,
+    gap: 8,
+    backgroundColor: Colors.light.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.light.cardBorder,
+  },
+  emptyText: {
+    fontSize: 14,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+  },
+  totalBadge: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 20,
+    marginBottom: 12,
+  },
+  totalOk: {
+    backgroundColor: Colors.light.emeraldMuted,
+  },
+  totalWarn: {
+    backgroundColor: Colors.light.dangerMuted,
+  },
+  totalText: {
+    fontSize: 12,
+    fontFamily: "DMSans_600SemiBold",
+  },
+  totalTextOk: {
+    color: Colors.light.tintDark,
+  },
+  totalTextWarn: {
+    color: Colors.light.danger,
+  },
+  tickerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: Colors.light.card,
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: Colors.light.cardBorder,
+  },
+  tickerInfo: {
+    flex: 1,
+  },
+  tickerSymbol: {
+    fontSize: 15,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+  },
+  tickerName: {
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginTop: 2,
+  },
+  tickerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  allocInputWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+  },
+  allocInput: {
+    width: 48,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: Colors.light.inputBg,
+    textAlign: "center",
+    fontSize: 15,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  allocPercent: {
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+  },
+  scheduleCard: {
+    backgroundColor: Colors.light.card,
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: Colors.light.cardBorder,
+  },
+  scheduleTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  scheduleInfo: {
+    flex: 1,
+  },
+  scheduleAmount: {
+    fontSize: 20,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+  },
+  scheduleFreq: {
+    fontSize: 13,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginTop: 2,
+  },
+  scheduleActions: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  toggleBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: Colors.light.gray100,
+  },
+  toggleBtnActive: {
+    backgroundColor: Colors.light.emeraldMuted,
+  },
+  toggleText: {
+    fontSize: 12,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.textSecondary,
+  },
+  toggleTextActive: {
+    color: Colors.light.tintDark,
+  },
+  scheduleBottom: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.gray100,
+    paddingTop: 12,
+  },
+  logBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: Colors.light.emeraldMuted,
+  },
+  logBtnText: {
+    fontSize: 13,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.tintDark,
+  },
+  logEntry: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: Colors.light.card,
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 6,
+    borderWidth: 1,
+    borderColor: Colors.light.cardBorder,
+  },
+  logIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  logIconDone: {
+    backgroundColor: Colors.light.emeraldMuted,
+  },
+  logIconSkip: {
+    backgroundColor: Colors.light.dangerMuted,
+  },
+  logInfo: {
+    flex: 1,
+  },
+  logAmount: {
+    fontSize: 15,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  logDate: {
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+  },
+  logTickers: {
+    flexDirection: "row",
+    gap: 4,
+  },
+  logTickerText: {
+    fontSize: 11,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.tint,
+    backgroundColor: Colors.light.emeraldMuted,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    overflow: "hidden",
+  },
+  logActions: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "flex-end",
+  },
+  modalContainer: {
+    backgroundColor: Colors.light.white,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    maxHeight: "80%",
+    padding: 20,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 16,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+  },
+  searchInput: {
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: Colors.light.inputBg,
+    paddingHorizontal: 16,
+    fontSize: 16,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.text,
+    marginBottom: 12,
+  },
+  tickerList: {
+    maxHeight: 400,
+  },
+  tickerOption: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.gray100,
+  },
+  tickerOptSymbol: {
+    fontSize: 16,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+  },
+  tickerOptName: {
+    fontSize: 13,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginTop: 2,
+  },
+  fieldLabel: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+    marginBottom: 8,
+    marginTop: 16,
+  },
+  amountRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  amountCurr: {
+    fontSize: 20,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.tint,
+  },
+  amountInput: {
+    flex: 1,
+    height: 48,
+    borderRadius: 12,
+    backgroundColor: Colors.light.inputBg,
+    paddingHorizontal: 16,
+    fontSize: 20,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  freqRow: {
+    flexDirection: "row",
+    gap: 8,
+    flexWrap: "wrap",
+  },
+  freqChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: Colors.light.inputBg,
+  },
+  freqChipActive: {
+    backgroundColor: Colors.light.emeraldMuted,
+    borderWidth: 1,
+    borderColor: Colors.light.tint,
+  },
+  freqChipText: {
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+  },
+  freqChipTextActive: {
+    color: Colors.light.tintDark,
+    fontFamily: "DMSans_600SemiBold",
+  },
+  dayRow: {
+    flexDirection: "row",
+    gap: 6,
+    flexWrap: "wrap",
+  },
+  dayChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: Colors.light.inputBg,
+    minWidth: 40,
+    alignItems: "center",
+  },
+  dayChipActive: {
+    backgroundColor: Colors.light.emeraldMuted,
+    borderWidth: 1,
+    borderColor: Colors.light.tint,
+  },
+  dayChipText: {
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+  },
+  dayChipTextActive: {
+    color: Colors.light.tintDark,
+    fontFamily: "DMSans_600SemiBold",
+  },
+  dayMonthRow: {
+    flexDirection: "row",
+    gap: 8,
+    flexWrap: "wrap",
+  },
+  saveBtn: {
+    height: 52,
+    borderRadius: 14,
+    backgroundColor: Colors.light.tint,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 24,
+  },
+  saveBtnDisabled: {
+    opacity: 0.4,
+  },
+  saveBtnText: {
+    fontSize: 16,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.white,
+  },
+});
