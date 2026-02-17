@@ -53,6 +53,8 @@ export default function InvestScreen() {
   const [schedDay, setSchedDay] = useState(1);
   const [schedDayOfWeek, setSchedDayOfWeek] = useState(1);
 
+  const [tickerAllocStr, setTickerAllocStr] = useState<Record<string, string>>({});
+
   const tickerTotal = useMemo(() => tickers.reduce((s, t) => s + t.allocation, 0), [tickers]);
 
   const filteredTickers = useMemo(() => {
@@ -83,14 +85,18 @@ export default function InvestScreen() {
     const schedule = dcaSchedules.find((s) => s.id === scheduleId);
     if (!schedule) return;
 
-    const tickerAmounts = tickers.map((t) => ({
-      symbol: t.symbol,
-      amount: Math.round((schedule.amount * t.allocation) / 100 * 100) / 100,
-    }));
+    const tickerAmounts = tickers
+      .filter((t) => t.allocation > 0)
+      .map((t) => ({
+        symbol: t.symbol,
+        amount: t.allocation,
+      }));
+
+    const logAmount = tickerTotal > 0 ? tickerTotal : schedule.amount;
 
     await addInvestmentLog({
       date: new Date().toISOString(),
-      amount: schedule.amount,
+      amount: logAmount,
       tickers: tickerAmounts,
       status: "completed",
     });
@@ -133,9 +139,9 @@ export default function InvestScreen() {
             </View>
           ) : (
             <>
-              <View style={[styles.totalBadge, tickerTotal === 100 ? styles.totalOk : styles.totalWarn]}>
-                <Text style={[styles.totalText, tickerTotal === 100 ? styles.totalTextOk : styles.totalTextWarn]}>
-                  Allocation: {tickerTotal}% / 100%
+              <View style={[styles.totalBadge, tickerTotal > 0 ? styles.totalOk : styles.totalWarn]}>
+                <Text style={[styles.totalText, tickerTotal > 0 ? styles.totalTextOk : styles.totalTextWarn]}>
+                  Total: {curr}{tickerTotal.toLocaleString()}
                 </Text>
               </View>
               {tickers.map((ticker) => (
@@ -146,17 +152,32 @@ export default function InvestScreen() {
                   </View>
                   <View style={styles.tickerActions}>
                     <View style={styles.allocInputWrap}>
+                      <Text style={styles.allocCurr}>{curr}</Text>
                       <TextInput
                         style={styles.allocInput}
-                        value={ticker.allocation.toString()}
+                        value={tickerAllocStr[ticker.id] ?? ticker.allocation.toString()}
                         onChangeText={(v) => {
-                          const num = parseInt(v) || 0;
-                          updateTickerAllocations([{ id: ticker.id, allocation: Math.min(num, 100) }]);
+                          const cleaned = v.replace(/[^0-9.]/g, "");
+                          const parts = cleaned.split(".");
+                          const sanitized = parts.length > 2
+                            ? parts[0] + "." + parts.slice(1).join("")
+                            : cleaned;
+                          setTickerAllocStr((prev) => ({ ...prev, [ticker.id]: sanitized }));
                         }}
-                        keyboardType="numeric"
-                        maxLength={3}
+                        onBlur={() => {
+                          const val = parseFloat(tickerAllocStr[ticker.id]) || 0;
+                          updateTickerAllocations([{ id: ticker.id, allocation: val }]);
+                          setTickerAllocStr((prev) => {
+                            const next = { ...prev };
+                            delete next[ticker.id];
+                            return next;
+                          });
+                        }}
+                        keyboardType="decimal-pad"
+                        placeholder="0"
+                        placeholderTextColor={Colors.light.gray300}
+                        selectTextOnFocus
                       />
-                      <Text style={styles.allocPercent}>%</Text>
                     </View>
                     <Pressable
                       onPress={() => {
@@ -404,7 +425,7 @@ export default function InvestScreen() {
               </Pressable>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false}>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <Text style={styles.fieldLabel}>Amount per investment</Text>
               <View style={styles.amountRow}>
                 <Text style={styles.amountCurr}>{curr}</Text>
@@ -414,7 +435,9 @@ export default function InvestScreen() {
                   onChangeText={setSchedAmount}
                   placeholder="500"
                   placeholderTextColor={Colors.light.gray300}
-                  keyboardType="numeric"
+                  keyboardType="decimal-pad"
+                  returnKeyType="done"
+                  selectTextOnFocus
                 />
               </View>
 
@@ -592,22 +615,23 @@ const styles = StyleSheet.create({
   allocInputWrap: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 2,
+    gap: 4,
+  },
+  allocCurr: {
+    fontSize: 13,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.textSecondary,
   },
   allocInput: {
-    width: 48,
+    width: 72,
     height: 36,
     borderRadius: 8,
     backgroundColor: Colors.light.inputBg,
-    textAlign: "center",
+    textAlign: "right" as const,
+    paddingHorizontal: 8,
     fontSize: 15,
     fontFamily: "DMSans_600SemiBold",
     color: Colors.light.text,
-  },
-  allocPercent: {
-    fontSize: 13,
-    fontFamily: "DMSans_500Medium",
-    color: Colors.light.textSecondary,
   },
   scheduleCard: {
     backgroundColor: Colors.light.card,
