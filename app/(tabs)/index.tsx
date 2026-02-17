@@ -181,6 +181,27 @@ export default function DashboardScreen() {
           </View>
         </View>
 
+        {totalHoldings === 0 && (
+          <View style={styles.getStartedCard}>
+            <View style={styles.getStartedRow}>
+              <Ionicons name="information-circle-outline" size={22} color={Colors.light.tintDark} />
+              <Text style={styles.getStartedText}>
+                Enter your current holdings for each asset class to see how your portfolio compares to your targets.
+              </Text>
+            </View>
+            <Pressable
+              style={styles.getStartedBtn}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                router.push("/(tabs)/settings");
+              }}
+            >
+              <Text style={styles.getStartedBtnText}>Update Holdings</Text>
+              <Feather name="arrow-right" size={14} color={Colors.light.tintDark} />
+            </Pressable>
+          </View>
+        )}
+
         <View style={styles.card}>
           <Text style={styles.cardTitle}>Target Allocation</Text>
           <View style={styles.chartRow}>
@@ -486,5 +507,39 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: "DMSans_500Medium",
     color: Colors.light.textSecondary,
+  },
+  getStartedCard: {
+    backgroundColor: Colors.light.emeraldMuted,
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 16,
+  },
+  getStartedRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+  },
+  getStartedText: {
+    flex: 1,
+    fontSize: 13,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.tintDark,
+    lineHeight: 20,
+  },
+  getStartedBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    marginTop: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: "rgba(0, 201, 167, 0.2)",
+  },
+  getStartedBtnText: {
+    fontSize: 13,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.tintDark,
   },
 });

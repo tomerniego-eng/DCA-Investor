@@ -24,6 +24,8 @@ import {
   ActualHoldings,
   CURRENCIES,
   IncomeFrequency,
+  NotificationSettings,
+  DEFAULT_NOTIFICATION_SETTINGS,
 } from "@/lib/storage";
 
 const FREQ_OPTIONS: { label: string; short: string; value: IncomeFrequency }[] = [
@@ -42,11 +44,15 @@ export default function SettingsScreen() {
     actualHoldings,
     setActualHoldings,
     totalHoldings,
+    notificationSettings,
+    setNotificationSettings,
   } = useApp();
 
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [showEditAllocation, setShowEditAllocation] = useState(false);
   const [showEditHoldings, setShowEditHoldings] = useState(false);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [editNotifSettings, setEditNotifSettings] = useState<NotificationSettings>({ ...notificationSettings });
 
   const [editIncome, setEditIncome] = useState(profile?.afterTaxIncome?.toString() || "");
   const [editBrokerage, setEditBrokerage] = useState(profile?.brokerage || "");
@@ -171,6 +177,34 @@ export default function SettingsScreen() {
               <Text style={styles.cardLabel}>Update Holdings</Text>
               <Text style={styles.cardDesc}>
                 Total: {curr}{totalHoldings.toLocaleString()}
+              </Text>
+            </View>
+            <Feather name="chevron-right" size={18} color={Colors.light.gray300} />
+          </View>
+        </Pressable>
+
+        <Pressable
+          style={styles.card}
+          onPress={() => {
+            setEditNotifSettings({ ...notificationSettings });
+            setShowNotifications(true);
+          }}
+        >
+          <View style={styles.cardRow}>
+            <View style={styles.cardIcon}>
+              <Ionicons name="notifications-outline" size={18} color="#E67E22" />
+            </View>
+            <View style={styles.cardInfo}>
+              <Text style={styles.cardLabel}>Notifications</Text>
+              <Text style={styles.cardDesc}>
+                {notificationSettings.dcaReminders || notificationSettings.budgetAlerts
+                  ? [
+                      notificationSettings.dcaReminders && "DCA reminders on",
+                      notificationSettings.budgetAlerts && "Budget alerts on",
+                    ]
+                      .filter(Boolean)
+                      .join(", ")
+                  : "All off"}
               </Text>
             </View>
             <Feather name="chevron-right" size={18} color={Colors.light.gray300} />
@@ -366,6 +400,123 @@ export default function SettingsScreen() {
               ))}
               <Pressable style={styles.saveBtn} onPress={saveHoldings}>
                 <Text style={styles.saveBtnText}>Save Holdings</Text>
+              </Pressable>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={showNotifications} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Notifications</Text>
+              <Pressable onPress={() => setShowNotifications(false)}>
+                <Feather name="x" size={24} color={Colors.light.text} />
+              </Pressable>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              <Pressable
+                style={styles.notifToggleRow}
+                onPress={() =>
+                  setEditNotifSettings((prev) => ({
+                    ...prev,
+                    dcaReminders: !prev.dcaReminders,
+                  }))
+                }
+              >
+                <View style={styles.notifToggleInfo}>
+                  <Ionicons name="calendar-outline" size={20} color={Colors.light.tint} />
+                  <Text style={styles.notifToggleLabel}>DCA Reminders</Text>
+                </View>
+                <View
+                  style={[
+                    styles.notifSwitch,
+                    editNotifSettings.dcaReminders && styles.notifSwitchOn,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.notifSwitchThumb,
+                      editNotifSettings.dcaReminders && styles.notifSwitchThumbOn,
+                    ]}
+                  />
+                </View>
+              </Pressable>
+
+              {editNotifSettings.dcaReminders && (
+                <View style={styles.notifChipsSection}>
+                  <Text style={styles.notifChipsLabel}>Remind me</Text>
+                  <View style={styles.notifChipsRow}>
+                    {[
+                      { label: "1 hour before", value: 1 },
+                      { label: "6 hours before", value: 6 },
+                      { label: "24 hours before", value: 24 },
+                    ].map((opt) => (
+                      <Pressable
+                        key={opt.value}
+                        style={[
+                          styles.notifChip,
+                          editNotifSettings.reminderHoursBefore === opt.value && styles.notifChipActive,
+                        ]}
+                        onPress={() =>
+                          setEditNotifSettings((prev) => ({
+                            ...prev,
+                            reminderHoursBefore: opt.value,
+                          }))
+                        }
+                      >
+                        <Text
+                          style={[
+                            styles.notifChipText,
+                            editNotifSettings.reminderHoursBefore === opt.value && styles.notifChipTextActive,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              )}
+
+              <Pressable
+                style={styles.notifToggleRow}
+                onPress={() =>
+                  setEditNotifSettings((prev) => ({
+                    ...prev,
+                    budgetAlerts: !prev.budgetAlerts,
+                  }))
+                }
+              >
+                <View style={styles.notifToggleInfo}>
+                  <Ionicons name="wallet-outline" size={20} color="#E67E22" />
+                  <Text style={styles.notifToggleLabel}>Budget Alerts</Text>
+                </View>
+                <View
+                  style={[
+                    styles.notifSwitch,
+                    editNotifSettings.budgetAlerts && styles.notifSwitchOn,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.notifSwitchThumb,
+                      editNotifSettings.budgetAlerts && styles.notifSwitchThumbOn,
+                    ]}
+                  />
+                </View>
+              </Pressable>
+
+              <Pressable
+                style={styles.saveBtn}
+                onPress={async () => {
+                  await setNotificationSettings(editNotifSettings);
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  setShowNotifications(false);
+                }}
+              >
+                <Text style={styles.saveBtnText}>Save</Text>
               </Pressable>
             </ScrollView>
           </View>
@@ -709,5 +860,80 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontFamily: "DMSans_600SemiBold",
     color: Colors.light.white,
+  },
+  notifToggleRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.gray100,
+  },
+  notifToggleInfo: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  notifToggleLabel: {
+    fontSize: 15,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.text,
+  },
+  notifSwitch: {
+    width: 48,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: Colors.light.gray200,
+    justifyContent: "center",
+    paddingHorizontal: 3,
+  },
+  notifSwitchOn: {
+    backgroundColor: Colors.light.tint,
+  },
+  notifSwitchThumb: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: Colors.light.white,
+  },
+  notifSwitchThumbOn: {
+    alignSelf: "flex-end" as const,
+  },
+  notifChipsSection: {
+    paddingVertical: 14,
+    paddingLeft: 32,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.gray100,
+  },
+  notifChipsLabel: {
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+    marginBottom: 10,
+  },
+  notifChipsRow: {
+    flexDirection: "row",
+    gap: 8,
+    flexWrap: "wrap",
+  },
+  notifChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: Colors.light.inputBg,
+  },
+  notifChipActive: {
+    backgroundColor: Colors.light.emeraldMuted,
+    borderWidth: 1,
+    borderColor: Colors.light.tint,
+  },
+  notifChipText: {
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+  },
+  notifChipTextActive: {
+    color: Colors.light.tintDark,
+    fontFamily: "DMSans_600SemiBold",
   },
 });

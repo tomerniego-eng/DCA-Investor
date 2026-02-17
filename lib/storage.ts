@@ -10,6 +10,7 @@ const KEYS = {
   INVESTMENT_LOG: "steadyfolio_investment_log",
   SPENDING_LOG: "steadyfolio_spending_log",
   ONBOARDING_DONE: "steadyfolio_onboarding_done",
+  NOTIFICATION_SETTINGS: "steadyfolio_notification_settings",
 };
 
 export type IncomeFrequency = "weekly" | "biweekly" | "monthly";
@@ -39,6 +40,7 @@ export const CURRENCIES = [
 ];
 
 export interface AssetAllocation {
+  bankAccount: number;
   hisa: number;
   bonds: number;
   stocks: number;
@@ -75,6 +77,7 @@ export interface SpendingCategory {
 }
 
 export interface ActualHoldings {
+  bankAccount: number;
   hisa: number;
   bonds: number;
   stocks: number;
@@ -100,6 +103,18 @@ export interface SpendingLogEntry {
   note?: string;
 }
 
+export interface NotificationSettings {
+  dcaReminders: boolean;
+  reminderHoursBefore: number; // hours before DCA to remind
+  budgetAlerts: boolean;
+}
+
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  dcaReminders: true,
+  reminderHoursBefore: 24,
+  budgetAlerts: false,
+};
+
 export const BROKERAGES = [
   "Fidelity",
   "Vanguard",
@@ -117,6 +132,7 @@ export const BROKERAGES = [
 ];
 
 export const ASSET_CLASS_LABELS: Record<keyof AssetAllocation, string> = {
+  bankAccount: "Bank Account",
   hisa: "HISA / Savings",
   bonds: "Bonds",
   stocks: "Stocks",
@@ -126,6 +142,7 @@ export const ASSET_CLASS_LABELS: Record<keyof AssetAllocation, string> = {
 };
 
 export const ASSET_CLASS_COLORS: Record<keyof AssetAllocation, string> = {
+  bankAccount: "#3498DB",
   hisa: "#00C9A7",
   bonds: "#4A90D9",
   stocks: "#F5A623",
@@ -135,7 +152,8 @@ export const ASSET_CLASS_COLORS: Record<keyof AssetAllocation, string> = {
 };
 
 export const DEFAULT_ALLOCATION: AssetAllocation = {
-  hisa: 25,
+  bankAccount: 10,
+  hisa: 15,
   bonds: 25,
   stocks: 25,
   crypto: 10,
@@ -144,6 +162,7 @@ export const DEFAULT_ALLOCATION: AssetAllocation = {
 };
 
 export const DEFAULT_HOLDINGS: ActualHoldings = {
+  bankAccount: 0,
   hisa: 0,
   bonds: 0,
   stocks: 0,
@@ -151,6 +170,86 @@ export const DEFAULT_HOLDINGS: ActualHoldings = {
   realEstate: 0,
   commodities: 0,
 };
+
+export const POPULAR_TICKERS = [
+  // US ETFs
+  { symbol: "SPY", name: "S&P 500 ETF (US)" },
+  { symbol: "VOO", name: "Vanguard S&P 500 (US)" },
+  { symbol: "VTI", name: "Total Stock Market (US)" },
+  { symbol: "QQQ", name: "Nasdaq-100 ETF (US)" },
+  { symbol: "SCHD", name: "Schwab US Dividend (US)" },
+  { symbol: "VGT", name: "Vanguard Info Tech (US)" },
+  { symbol: "BND", name: "Total Bond Market (US)" },
+  { symbol: "VNQ", name: "Real Estate ETF (US)" },
+  { symbol: "GLD", name: "Gold ETF (US)" },
+  { symbol: "ARKK", name: "ARK Innovation ETF (US)" },
+  { symbol: "VXUS", name: "Intl Stock Market (US)" },
+  { symbol: "VWO", name: "Emerging Markets (US)" },
+  { symbol: "IWM", name: "Russell 2000 ETF (US)" },
+  { symbol: "DIA", name: "Dow Jones ETF (US)" },
+  { symbol: "XLF", name: "Financial Select (US)" },
+  { symbol: "XLE", name: "Energy Select (US)" },
+  // US Stocks
+  { symbol: "AAPL", name: "Apple Inc. (US)" },
+  { symbol: "MSFT", name: "Microsoft Corp. (US)" },
+  { symbol: "GOOGL", name: "Alphabet Inc. (US)" },
+  { symbol: "AMZN", name: "Amazon.com (US)" },
+  { symbol: "NVDA", name: "NVIDIA Corp. (US)" },
+  { symbol: "TSLA", name: "Tesla Inc. (US)" },
+  { symbol: "META", name: "Meta Platforms (US)" },
+  { symbol: "BRK.B", name: "Berkshire Hathaway (US)" },
+  { symbol: "JPM", name: "JPMorgan Chase (US)" },
+  { symbol: "V", name: "Visa Inc. (US)" },
+  { symbol: "JNJ", name: "Johnson & Johnson (US)" },
+  { symbol: "WMT", name: "Walmart Inc. (US)" },
+  { symbol: "PG", name: "Procter & Gamble (US)" },
+  { symbol: "MA", name: "Mastercard Inc. (US)" },
+  { symbol: "UNH", name: "UnitedHealth Group (US)" },
+  // ASX (Australia)
+  { symbol: "IVV.AX", name: "iShares S&P 500 (ASX)" },
+  { symbol: "VAS.AX", name: "Vanguard Aus Shares (ASX)" },
+  { symbol: "VGS.AX", name: "Vanguard Intl Shares (ASX)" },
+  { symbol: "A200.AX", name: "BetaShares ASX 200 (ASX)" },
+  { symbol: "NDQ.AX", name: "BetaShares Nasdaq 100 (ASX)" },
+  { symbol: "DHHF.AX", name: "BetaShares Diversified (ASX)" },
+  { symbol: "VDHG.AX", name: "Vanguard Diversified High (ASX)" },
+  { symbol: "IOZ.AX", name: "iShares ASX 200 (ASX)" },
+  { symbol: "STW.AX", name: "SPDR S&P/ASX 200 (ASX)" },
+  { symbol: "ETHI.AX", name: "BetaShares Ethical (ASX)" },
+  { symbol: "VEU.AX", name: "Vanguard Ex-US (ASX)" },
+  { symbol: "HACK.AX", name: "BetaShares Cybersec (ASX)" },
+  { symbol: "BHP.AX", name: "BHP Group (ASX)" },
+  { symbol: "CBA.AX", name: "Commonwealth Bank (ASX)" },
+  { symbol: "CSL.AX", name: "CSL Limited (ASX)" },
+  { symbol: "NAB.AX", name: "National Aus Bank (ASX)" },
+  { symbol: "WBC.AX", name: "Westpac Banking (ASX)" },
+  { symbol: "ANZ.AX", name: "ANZ Banking Group (ASX)" },
+  { symbol: "FMG.AX", name: "Fortescue Metals (ASX)" },
+  { symbol: "WES.AX", name: "Wesfarmers (ASX)" },
+  // TSX (Canada)
+  { symbol: "XIU.TO", name: "iShares S&P/TSX 60 (TSX)" },
+  { symbol: "VFV.TO", name: "Vanguard S&P 500 (TSX)" },
+  { symbol: "XEQT.TO", name: "iShares All-Equity (TSX)" },
+  { symbol: "VEQT.TO", name: "Vanguard All-Equity (TSX)" },
+  { symbol: "TD.TO", name: "Toronto-Dominion (TSX)" },
+  { symbol: "RY.TO", name: "Royal Bank of Canada (TSX)" },
+  { symbol: "SHOP.TO", name: "Shopify Inc. (TSX)" },
+  // LSE (UK)
+  { symbol: "VWRL.L", name: "Vanguard FTSE All-World (LSE)" },
+  { symbol: "ISF.L", name: "iShares Core FTSE 100 (LSE)" },
+  { symbol: "VUSA.L", name: "Vanguard S&P 500 (LSE)" },
+  { symbol: "HSBA.L", name: "HSBC Holdings (LSE)" },
+  { symbol: "AZN.L", name: "AstraZeneca (LSE)" },
+  // Crypto
+  { symbol: "BTC", name: "Bitcoin" },
+  { symbol: "ETH", name: "Ethereum" },
+  { symbol: "SOL", name: "Solana" },
+  { symbol: "ADA", name: "Cardano" },
+  { symbol: "DOT", name: "Polkadot" },
+  { symbol: "LINK", name: "Chainlink" },
+  { symbol: "AVAX", name: "Avalanche" },
+  { symbol: "MATIC", name: "Polygon" },
+];
 
 export const DEFAULT_SPENDING: SpendingCategory[] = [
   { id: "housing", name: "Housing", percentage: 30 },
@@ -219,6 +318,9 @@ export const AppStorage = {
 
   isOnboardingDone: () => getItem<boolean>(KEYS.ONBOARDING_DONE, false),
   setOnboardingDone: (v: boolean) => setItem(KEYS.ONBOARDING_DONE, v),
+
+  getNotificationSettings: () => getItem<NotificationSettings>(KEYS.NOTIFICATION_SETTINGS, DEFAULT_NOTIFICATION_SETTINGS),
+  setNotificationSettings: (n: NotificationSettings) => setItem(KEYS.NOTIFICATION_SETTINGS, n),
 
   clearAll: () => AsyncStorage.multiRemove(Object.values(KEYS)),
 };

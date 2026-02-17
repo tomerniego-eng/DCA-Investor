@@ -34,6 +34,7 @@ export default function BudgetScreen() {
   const [expenseNote, setExpenseNote] = useState("");
   const [editMode, setEditMode] = useState(false);
   const [editBudget, setEditBudget] = useState<SpendingCategory[]>([]);
+  const [newCatName, setNewCatName] = useState("");
 
   const curr = profile?.currency || "$";
   const income = profile?.afterTaxIncome || 0;
@@ -314,9 +315,27 @@ export default function BudgetScreen() {
             <ScrollView showsVerticalScrollIndicator={false}>
               {editBudget.map((cat, i) => (
                 <View key={cat.id} style={styles.editRow}>
+                  <Pressable
+                    onPress={() => {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                      setEditBudget(editBudget.filter((c) => c.id !== cat.id));
+                    }}
+                  >
+                    <Feather name="trash-2" size={16} color={Colors.light.danger} />
+                  </Pressable>
                   <View style={styles.editLabel}>
                     <View style={[styles.budgetDot, { backgroundColor: SPENDING_COLORS[cat.id] || Colors.light.gray400 }]} />
-                    <Text style={styles.editLabelText}>{cat.name}</Text>
+                    <TextInput
+                      style={styles.editNameInput}
+                      value={cat.name}
+                      onChangeText={(v) => {
+                        const updated = [...editBudget];
+                        updated[i] = { ...updated[i], name: v };
+                        setEditBudget(updated);
+                      }}
+                      placeholder="Category name"
+                      placeholderTextColor={Colors.light.gray300}
+                    />
                   </View>
                   <View style={styles.editInputWrap}>
                     <TextInput
@@ -335,6 +354,31 @@ export default function BudgetScreen() {
                   </View>
                 </View>
               ))}
+              <View style={styles.addCatSection}>
+                <TextInput
+                  style={styles.addCatInput}
+                  value={newCatName}
+                  onChangeText={setNewCatName}
+                  placeholder="New category name"
+                  placeholderTextColor={Colors.light.gray300}
+                />
+                <Pressable
+                  style={[styles.addCatBtn, !newCatName.trim() && styles.saveBtnDisabled]}
+                  onPress={() => {
+                    if (!newCatName.trim()) return;
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    setEditBudget([
+                      ...editBudget,
+                      { id: Crypto.randomUUID(), name: newCatName.trim(), percentage: 0 },
+                    ]);
+                    setNewCatName("");
+                  }}
+                  disabled={!newCatName.trim()}
+                >
+                  <Ionicons name="add" size={18} color={Colors.light.white} />
+                  <Text style={styles.addCatBtnText}>Add</Text>
+                </Pressable>
+              </View>
             </ScrollView>
             <Pressable
               style={[styles.saveBtn, editTotal !== 100 && styles.saveBtnDisabled]}
@@ -708,5 +752,44 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: "DMSans_500Medium",
     color: Colors.light.textSecondary,
+  },
+  editNameInput: {
+    flex: 1,
+    fontSize: 14,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.text,
+    height: 36,
+    padding: 0,
+  },
+  addCatSection: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 14,
+    marginTop: 4,
+  },
+  addCatInput: {
+    flex: 1,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: Colors.light.inputBg,
+    paddingHorizontal: 14,
+    fontSize: 14,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.text,
+  },
+  addCatBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    height: 40,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: Colors.light.tint,
+  },
+  addCatBtnText: {
+    fontSize: 13,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.white,
   },
 });

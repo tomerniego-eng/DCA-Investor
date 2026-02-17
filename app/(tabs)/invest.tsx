@@ -15,7 +15,7 @@ import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
 import { useApp } from "@/lib/AppContext";
-import { DCAFrequency, InvestmentLogEntry } from "@/lib/storage";
+import { DCAFrequency, InvestmentLogEntry, POPULAR_TICKERS } from "@/lib/storage";
 
 const FREQ_OPTIONS: { label: string; value: DCAFrequency }[] = [
   { label: "Weekly", value: "weekly" },
@@ -25,25 +25,6 @@ const FREQ_OPTIONS: { label: string; value: DCAFrequency }[] = [
 ];
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-
-const POPULAR_TICKERS = [
-  { symbol: "SPY", name: "S&P 500 ETF" },
-  { symbol: "VOO", name: "Vanguard S&P 500" },
-  { symbol: "VTI", name: "Total Stock Market" },
-  { symbol: "QQQ", name: "Nasdaq-100 ETF" },
-  { symbol: "AAPL", name: "Apple Inc." },
-  { symbol: "MSFT", name: "Microsoft Corp." },
-  { symbol: "GOOGL", name: "Alphabet Inc." },
-  { symbol: "AMZN", name: "Amazon.com" },
-  { symbol: "NVDA", name: "NVIDIA Corp." },
-  { symbol: "TSLA", name: "Tesla Inc." },
-  { symbol: "BRK.B", name: "Berkshire Hathaway" },
-  { symbol: "VGT", name: "Vanguard Info Tech" },
-  { symbol: "SCHD", name: "Schwab Dividend" },
-  { symbol: "BND", name: "Total Bond Market" },
-  { symbol: "VNQ", name: "Real Estate ETF" },
-  { symbol: "GLD", name: "Gold ETF" },
-];
 
 export default function InvestScreen() {
   const insets = useSafeAreaInsets();
@@ -351,21 +332,33 @@ export default function InvestScreen() {
                 </Pressable>
               ))}
               {tickerSearch.length > 0 && filteredTickers.length === 0 && (
-                <Pressable
-                  style={styles.tickerOption}
-                  onPress={async () => {
-                    await addTicker(tickerSearch.toUpperCase(), tickerSearch.toUpperCase());
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    setShowAddTicker(false);
-                    setTickerSearch("");
-                  }}
-                >
-                  <View>
-                    <Text style={styles.tickerOptSymbol}>{tickerSearch.toUpperCase()}</Text>
-                    <Text style={styles.tickerOptName}>Custom ticker</Text>
+                <View style={styles.noResults}>
+                  <Feather name="search" size={36} color={Colors.light.gray300} />
+                  <Text style={styles.noResultsTitle}>No matches for "{tickerSearch}"</Text>
+                  <Text style={styles.noResultsDesc}>
+                    You can add it as a custom ticker or try a different search.
+                  </Text>
+                  <View style={styles.noResultsActions}>
+                    <Pressable
+                      style={styles.noResultsAddBtn}
+                      onPress={async () => {
+                        await addTicker(tickerSearch.toUpperCase(), tickerSearch.toUpperCase());
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        setShowAddTicker(false);
+                        setTickerSearch("");
+                      }}
+                    >
+                      <Ionicons name="add-circle-outline" size={18} color={Colors.light.white} />
+                      <Text style={styles.noResultsAddText}>Add "{tickerSearch.toUpperCase()}"</Text>
+                    </Pressable>
+                    <Pressable
+                      style={styles.noResultsClearBtn}
+                      onPress={() => setTickerSearch("")}
+                    >
+                      <Text style={styles.noResultsClearText}>Clear Search</Text>
+                    </Pressable>
                   </View>
-                  <Ionicons name="add-circle-outline" size={22} color={Colors.light.tint} />
-                </Pressable>
+                </View>
               )}
             </ScrollView>
           </View>
@@ -867,5 +860,56 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontFamily: "DMSans_600SemiBold",
     color: Colors.light.white,
+  },
+  noResults: {
+    alignItems: "center",
+    paddingVertical: 40,
+    paddingHorizontal: 20,
+    gap: 10,
+  },
+  noResultsTitle: {
+    fontSize: 16,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+    textAlign: "center" as const,
+    marginTop: 4,
+  },
+  noResultsDesc: {
+    fontSize: 13,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    textAlign: "center" as const,
+    lineHeight: 18,
+  },
+  noResultsActions: {
+    marginTop: 12,
+    gap: 10,
+    width: "100%" as const,
+  },
+  noResultsAddBtn: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+    gap: 8,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: Colors.light.tint,
+  },
+  noResultsAddText: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.white,
+  },
+  noResultsClearBtn: {
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: Colors.light.inputBg,
+  },
+  noResultsClearText: {
+    fontSize: 14,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
   },
 });

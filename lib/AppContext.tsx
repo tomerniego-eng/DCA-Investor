@@ -9,9 +9,11 @@ import {
   ActualHoldings,
   InvestmentLogEntry,
   SpendingLogEntry,
+  NotificationSettings,
   DEFAULT_ALLOCATION,
   DEFAULT_HOLDINGS,
   DEFAULT_SPENDING,
+  DEFAULT_NOTIFICATION_SETTINGS,
 } from "./storage";
 import * as Crypto from "expo-crypto";
 
@@ -41,6 +43,8 @@ interface AppContextValue {
   spendingLog: SpendingLogEntry[];
   addSpendingLog: (entry: Omit<SpendingLogEntry, "id">) => Promise<void>;
   totalHoldings: number;
+  notificationSettings: NotificationSettings;
+  setNotificationSettings: (n: NotificationSettings) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -56,10 +60,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [actualHoldings, setActualHoldingsState] = useState<ActualHoldings>(DEFAULT_HOLDINGS);
   const [investmentLog, setInvestmentLogState] = useState<InvestmentLogEntry[]>([]);
   const [spendingLog, setSpendingLogState] = useState<SpendingLogEntry[]>([]);
+  const [notificationSettings, setNotificationSettingsState] = useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS);
 
   useEffect(() => {
     (async () => {
-      const [ob, pr, al, ti, ds, sb, ah, il, sl] = await Promise.all([
+      const [ob, pr, al, ti, ds, sb, ah, il, sl, ns] = await Promise.all([
         AppStorage.isOnboardingDone(),
         AppStorage.getProfile(),
         AppStorage.getAllocation(),
@@ -69,6 +74,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         AppStorage.getActualHoldings(),
         AppStorage.getInvestmentLog(),
         AppStorage.getSpendingLog(),
+        AppStorage.getNotificationSettings(),
       ]);
       setOnboardingDoneState(ob);
       setProfileState(pr);
@@ -79,6 +85,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setActualHoldingsState(ah);
       setInvestmentLogState(il);
       setSpendingLogState(sl);
+      setNotificationSettingsState(ns);
       setLoading(false);
     })();
   }, []);
@@ -178,6 +185,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await AppStorage.setSpendingLog(updated);
   }, [spendingLog]);
 
+  const setNotificationSettings = useCallback(async (n: NotificationSettings) => {
+    setNotificationSettingsState(n);
+    await AppStorage.setNotificationSettings(n);
+  }, []);
+
   const totalHoldings = useMemo(() => {
     return Object.values(actualHoldings).reduce((sum, v) => sum + v, 0);
   }, [actualHoldings]);
@@ -209,6 +221,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       spendingLog,
       addSpendingLog,
       totalHoldings,
+      notificationSettings,
+      setNotificationSettings,
     }),
     [
       loading, onboardingDone, setOnboardingDone, profile, setProfile,
@@ -216,7 +230,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateTickerAllocations, dcaSchedules, addDCASchedule, updateDCASchedule,
       removeDCASchedule, spendingBudget, setSpendingBudget, actualHoldings,
       setActualHoldings, investmentLog, addInvestmentLog, updateInvestmentLog,
-      spendingLog, addSpendingLog, totalHoldings,
+      spendingLog, addSpendingLog, totalHoldings, notificationSettings,
+      setNotificationSettings,
     ]
   );
 
