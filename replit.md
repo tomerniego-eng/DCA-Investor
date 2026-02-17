@@ -4,6 +4,7 @@
 SteadyFolio is a mobile app for defensive investors to manage dollar-cost averaging (DCA) investment strategies, track target capital allocations across asset classes, and maintain spending budgets. Built with Expo/React Native.
 
 ## Recent Changes
+- 2026-02-17: Expanded ticker database to 1054 tickers across 22 global exchanges (NYSE, NASDAQ, ASX, TSX, LSE, HKEX, JPX, Euronext, XETRA, SGX, NZX, BSE, KRX, TWSE, SSE, B3, JSE, SIX, OMX, ETFs, Crypto) with exchange picker in add-ticker modal; fixed holdings input for smooth decimal entry (string state, decimal-pad keyboard, auto-clear zeros)
 - 2026-02-17: Added Bank Account asset class (7 total), expanded ticker list to 68 (ASX, TSX, LSE), notification settings, customizable budget categories, dashboard instruction card, improved search UX
 - 2026-02-17: Initial build with onboarding, dashboard, DCA investing, budget tracking, and settings screens
 
@@ -16,6 +17,7 @@ SteadyFolio is a mobile app for defensive investors to manage dollar-cost averag
 
 ## Key Files
 - `lib/storage.ts` - Data models, AsyncStorage helpers, default values
+- `lib/tickers.ts` - Comprehensive ticker database (1054 tickers, 22 exchanges) with search
 - `lib/AppContext.tsx` - Global state context provider
 - `app/onboarding.tsx` - First-time setup flow (income, brokerage, allocation)
 - `app/(tabs)/index.tsx` - Dashboard with allocation ring chart

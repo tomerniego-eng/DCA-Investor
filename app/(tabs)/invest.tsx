@@ -15,7 +15,8 @@ import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
 import { useApp } from "@/lib/AppContext";
-import { DCAFrequency, InvestmentLogEntry, POPULAR_TICKERS } from "@/lib/storage";
+import { DCAFrequency, InvestmentLogEntry } from "@/lib/storage";
+import { searchTickers, EXCHANGES, getExchangeTickerCount } from "@/lib/tickers";
 
 const FREQ_OPTIONS: { label: string; value: DCAFrequency }[] = [
   { label: "Weekly", value: "weekly" },
@@ -45,6 +46,7 @@ export default function InvestScreen() {
 
   const [showAddTicker, setShowAddTicker] = useState(false);
   const [tickerSearch, setTickerSearch] = useState("");
+  const [selectedExchange, setSelectedExchange] = useState("ALL");
   const [showAddSchedule, setShowAddSchedule] = useState(false);
   const [schedAmount, setSchedAmount] = useState("");
   const [schedFreq, setSchedFreq] = useState<DCAFrequency>("monthly");
@@ -54,13 +56,9 @@ export default function InvestScreen() {
   const tickerTotal = useMemo(() => tickers.reduce((s, t) => s + t.allocation, 0), [tickers]);
 
   const filteredTickers = useMemo(() => {
-    const q = tickerSearch.toUpperCase();
-    return POPULAR_TICKERS.filter(
-      (t) =>
-        (t.symbol.includes(q) || t.name.toUpperCase().includes(q)) &&
-        !tickers.find((ex) => ex.symbol === t.symbol)
-    );
-  }, [tickerSearch, tickers]);
+    const results = searchTickers(tickerSearch, selectedExchange, 50);
+    return results.filter((t) => !tickers.find((ex) => ex.symbol === t.symbol));
+  }, [tickerSearch, selectedExchange, tickers]);
 
   const curr = profile?.currency || "$";
 
@@ -300,7 +298,7 @@ export default function InvestScreen() {
           <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Add Ticker</Text>
-              <Pressable onPress={() => setShowAddTicker(false)}>
+              <Pressable onPress={() => { setShowAddTicker(false); setTickerSearch(""); setSelectedExchange("ALL"); }}>
                 <Feather name="x" size={24} color={Colors.light.text} />
               </Pressable>
             </View>
@@ -308,11 +306,32 @@ export default function InvestScreen() {
               style={styles.searchInput}
               value={tickerSearch}
               onChangeText={setTickerSearch}
-              placeholder="Search tickers..."
+              placeholder="Search by symbol or name..."
               placeholderTextColor={Colors.light.gray300}
               autoFocus
             />
-            <ScrollView style={styles.tickerList} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.exchangeScroll}
+              contentContainerStyle={styles.exchangeScrollContent}
+            >
+              {EXCHANGES.map((ex) => (
+                <Pressable
+                  key={ex.id}
+                  style={[styles.exchangeChip, selectedExchange === ex.id && styles.exchangeChipActive]}
+                  onPress={() => setSelectedExchange(ex.id)}
+                >
+                  <Text style={[styles.exchangeChipText, selectedExchange === ex.id && styles.exchangeChipTextActive]}>
+                    {ex.id === "ALL" ? "All" : ex.name}
+                  </Text>
+                  <Text style={[styles.exchangeChipCount, selectedExchange === ex.id && styles.exchangeChipCountActive]}>
+                    {getExchangeTickerCount(ex.id)}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            <ScrollView style={styles.tickerList} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               {filteredTickers.map((t) => (
                 <Pressable
                   key={t.symbol}
@@ -322,13 +341,17 @@ export default function InvestScreen() {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                     setShowAddTicker(false);
                     setTickerSearch("");
+                    setSelectedExchange("ALL");
                   }}
                 >
-                  <View>
+                  <View style={styles.tickerOptInfo}>
                     <Text style={styles.tickerOptSymbol}>{t.symbol}</Text>
                     <Text style={styles.tickerOptName}>{t.name}</Text>
                   </View>
-                  <Ionicons name="add-circle-outline" size={22} color={Colors.light.tint} />
+                  <View style={styles.tickerOptRight}>
+                    <Text style={styles.tickerOptExchange}>{t.exchange}</Text>
+                    <Ionicons name="add-circle-outline" size={22} color={Colors.light.tint} />
+                  </View>
                 </Pressable>
               ))}
               {tickerSearch.length > 0 && filteredTickers.length === 0 && (
@@ -336,7 +359,7 @@ export default function InvestScreen() {
                   <Feather name="search" size={36} color={Colors.light.gray300} />
                   <Text style={styles.noResultsTitle}>No matches for "{tickerSearch}"</Text>
                   <Text style={styles.noResultsDesc}>
-                    You can add it as a custom ticker or try a different search.
+                    Try a different exchange, or add it as a custom ticker.
                   </Text>
                   <View style={styles.noResultsActions}>
                     <Pressable
@@ -346,6 +369,7 @@ export default function InvestScreen() {
                         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                         setShowAddTicker(false);
                         setTickerSearch("");
+                        setSelectedExchange("ALL");
                       }}
                     >
                       <Ionicons name="add-circle-outline" size={18} color={Colors.light.white} />
@@ -359,6 +383,11 @@ export default function InvestScreen() {
                     </Pressable>
                   </View>
                 </View>
+              )}
+              {tickerSearch.length === 0 && filteredTickers.length > 0 && (
+                <Text style={styles.browseHint}>
+                  Showing {filteredTickers.length} of {getExchangeTickerCount(selectedExchange)} tickers. Search to find more.
+                </Text>
               )}
             </ScrollView>
           </View>
@@ -911,5 +940,68 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: "DMSans_500Medium",
     color: Colors.light.textSecondary,
+  },
+  exchangeScroll: {
+    marginBottom: 8,
+    maxHeight: 36,
+  },
+  exchangeScrollContent: {
+    gap: 6,
+    paddingRight: 8,
+  },
+  exchangeChip: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: Colors.light.inputBg,
+  },
+  exchangeChipActive: {
+    backgroundColor: Colors.light.emeraldMuted,
+    borderWidth: 1,
+    borderColor: Colors.light.tint,
+  },
+  exchangeChipText: {
+    fontSize: 12,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.textSecondary,
+  },
+  exchangeChipTextActive: {
+    color: Colors.light.tintDark,
+  },
+  exchangeChipCount: {
+    fontSize: 10,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.gray300,
+  },
+  exchangeChipCountActive: {
+    color: Colors.light.tint,
+  },
+  tickerOptInfo: {
+    flex: 1,
+  },
+  tickerOptRight: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    gap: 8,
+  },
+  tickerOptExchange: {
+    fontSize: 10,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.gray300,
+    backgroundColor: Colors.light.inputBg,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    overflow: "hidden" as const,
+  },
+  browseHint: {
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.gray300,
+    textAlign: "center" as const,
+    paddingVertical: 16,
   },
 });
