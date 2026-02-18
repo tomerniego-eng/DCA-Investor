@@ -148,44 +148,85 @@ export default function SettingsScreen() {
     assetClasses.forEach((c) => {
       parsed[c.key] = parseFloat(editHoldingsStr[c.key]) || 0;
     });
-    await setActualHoldings(parsed);
 
     const reverseMap: Record<string, SecurityType[]> = {};
     for (const [secType, assetKey] of Object.entries(SECURITY_TYPE_ASSET_CLASS_MAP)) {
       if (!reverseMap[assetKey]) reverseMap[assetKey] = [];
       reverseMap[assetKey].push(secType as SecurityType);
     }
-    const tickerUpdates: { id: string; allocation: number }[] = [];
-    const mismatchClasses: string[] = [];
-    for (const [assetKey, secTypes] of Object.entries(reverseMap)) {
+
+    const discrepancies: { label: string; assetKey: string; newVal: number; tickerSum: number; tickerCount: number }[] = [];
+    const autoSyncUpdates: { id: string; allocation: number }[] = [];
+
+    for (const cls of assetClasses) {
+      const assetKey = cls.key;
+      const newVal = parsed[assetKey] || 0;
+      const secTypes = reverseMap[assetKey] || [];
       const matchingTickers = tickers.filter((t) => secTypes.includes(t.securityType || "other"));
       const tickerSum = matchingTickers.reduce((s, t) => s + t.allocation, 0);
-      const newVal = parsed[assetKey] || 0;
+
+      if (Math.abs(newVal - tickerSum) < 0.02) continue;
+
       if (matchingTickers.length === 1) {
-        if (Math.abs(matchingTickers[0].allocation - newVal) >= 0.02) {
-          tickerUpdates.push({ id: matchingTickers[0].id, allocation: newVal });
-        }
-      } else if (matchingTickers.length > 1 && Math.abs(tickerSum - newVal) >= 0.02) {
-        const label = assetLabels[assetKey] || assetKey;
-        mismatchClasses.push(label);
+        autoSyncUpdates.push({ id: matchingTickers[0].id, allocation: newVal });
+      } else if (matchingTickers.length > 1) {
+        discrepancies.push({ label: cls.label, assetKey, newVal, tickerSum, tickerCount: matchingTickers.length });
+      } else if (matchingTickers.length === 0 && newVal > 0) {
+        discrepancies.push({ label: cls.label, assetKey, newVal, tickerSum: 0, tickerCount: 0 });
       }
     }
-    if (tickerUpdates.length > 0) {
-      await updateTickerAllocations(tickerUpdates);
+
+    if (discrepancies.length > 0) {
+      const curr = profile?.currency || "$";
+      const lines = discrepancies.map((d) => {
+        if (d.tickerCount === 0) {
+          return `${d.label}: You entered ${curr}${d.newVal.toLocaleString()} but you have no ${d.label.toLowerCase()} tickers on the Investments page. Add tickers first, or the value won't match your portfolio.`;
+        }
+        return `${d.label}: You entered ${curr}${d.newVal.toLocaleString()} but your ${d.tickerCount} ticker${d.tickerCount > 1 ? "s" : ""} total ${curr}${d.tickerSum.toLocaleString()}. Update individual ticker amounts on the Investments page to match.`;
+      });
+
+      Alert.alert(
+        "Holdings Mismatch",
+        lines.join("\n\n") + "\n\nSave anyway, or use the amounts from your tickers?",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Use Ticker Values",
+            onPress: async () => {
+              const tickerBased = { ...parsed };
+              for (const d of discrepancies) {
+                tickerBased[d.assetKey] = d.tickerSum;
+              }
+              await setActualHoldings(tickerBased);
+              if (autoSyncUpdates.length > 0) {
+                await updateTickerAllocations(autoSyncUpdates);
+              }
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              setShowEditHoldings(false);
+            },
+          },
+          {
+            text: "Save Anyway",
+            onPress: async () => {
+              await setActualHoldings(parsed);
+              if (autoSyncUpdates.length > 0) {
+                await updateTickerAllocations(autoSyncUpdates);
+              }
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              setShowEditHoldings(false);
+            },
+          },
+        ]
+      );
+      return;
     }
 
+    await setActualHoldings(parsed);
+    if (autoSyncUpdates.length > 0) {
+      await updateTickerAllocations(autoSyncUpdates);
+    }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setShowEditHoldings(false);
-
-    if (mismatchClasses.length > 0) {
-      setTimeout(() => {
-        Alert.alert(
-          "Ticker Amounts May Need Updating",
-          `You changed the total for ${mismatchClasses.join(", ")} but you have multiple tickers in ${mismatchClasses.length === 1 ? "this class" : "these classes"}. Please update individual ticker amounts on the Investments page to match.`,
-          [{ text: "OK" }]
-        );
-      }, 400);
-    }
   };
 
   const actualPercentages = totalHoldings > 0
@@ -768,7 +809,15 @@ export default function SettingsScreen() {
                     const key = c.key;
                     const tickerTotal = tickerTotalsByAssetKey[key] || 0;
                     const enteredVal = parseFloat(editHoldingsStr[key]) || 0;
-                    const hasMismatch = tickerTotal > 0 && Math.abs(tickerTotal - enteredVal) > 0.01;
+                    const reverseMapLocal: Record<string, SecurityType[]> = {};
+                    for (const [secType, ak] of Object.entries(SECURITY_TYPE_ASSET_CLASS_MAP)) {
+                      if (!reverseMapLocal[ak]) reverseMapLocal[ak] = [];
+                      reverseMapLocal[ak].push(secType as SecurityType);
+                    }
+                    const secTypes = reverseMapLocal[key] || [];
+                    const matchingTickerCount = tickers.filter((t) => secTypes.includes(t.securityType || "other")).length;
+                    const hasMismatch = Math.abs(tickerTotal - enteredVal) > 0.01 && (tickerTotal > 0 || (enteredVal > 0 && matchingTickerCount === 0));
+                    const noTickers = matchingTickerCount === 0 && enteredVal > 0;
                     return (
                       <View key={key}>
                         <View style={styles.holdingRow}>
@@ -800,7 +849,9 @@ export default function SettingsScreen() {
                           <View style={styles.mismatchRow}>
                             <Feather name="alert-circle" size={12} color={Colors.light.accent} />
                             <Text style={styles.mismatchText}>
-                              Ticker total: {curr}{tickerTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              {noTickers
+                                ? `No ${assetLabels[key]?.toLowerCase()} tickers on Investments page`
+                                : `Ticker total: ${curr}${tickerTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                             </Text>
                           </View>
                         )}

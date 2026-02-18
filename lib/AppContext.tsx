@@ -339,9 +339,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         tickerAmounts.push({ symbol: ta.symbol, amount: actualAmount });
 
-        let existingIdx = updatedTickers.findIndex((t) => t.id === ta.tickerId);
+        let existingIdx = updatedTickers.findIndex((t) => t.symbol.toUpperCase() === ta.symbol.toUpperCase());
         if (existingIdx < 0) {
-          existingIdx = updatedTickers.findIndex((t) => t.symbol.toUpperCase() === ta.symbol.toUpperCase());
+          existingIdx = updatedTickers.findIndex((t) => t.id === ta.tickerId);
         }
         if (existingIdx >= 0) {
           updatedTickers[existingIdx] = {
@@ -368,7 +368,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       tickerAmounts = tickers
         .filter((t) => t.allocation > 0)
         .map((t) => ({ symbol: t.symbol, amount: t.allocation }));
-      logAmount = tickerAmounts.reduce((s, t) => s + t.amount, 0) || schedule.amount;
+      logAmount = schedule.amount;
     }
 
     setTickersState(updatedTickers);
@@ -381,8 +381,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         newHoldings[key] = (newHoldings[key] || 0) + delta;
       }
     });
-    setActualHoldingsState(newHoldings);
-    await AppStorage.setActualHoldings(newHoldings);
+    if (Object.keys(holdingDeltas).length > 0) {
+      setActualHoldingsState(newHoldings);
+      await AppStorage.setActualHoldings(newHoldings);
+    }
 
     const newEntry: InvestmentLogEntry = {
       id: Crypto.randomUUID(),
@@ -404,7 +406,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const holdingDeltas: Record<string, number> = {};
 
     for (const ta of entry.tickers) {
-      const idx = updatedTickers.findIndex((t) => t.symbol === ta.symbol);
+      const idx = updatedTickers.findIndex((t) => t.symbol.toUpperCase() === ta.symbol.toUpperCase());
       if (idx >= 0) {
         const newAlloc = Math.max(0, updatedTickers[idx].allocation - ta.amount);
         const assetKey = getAssetKeyForTicker(updatedTickers[idx]);
