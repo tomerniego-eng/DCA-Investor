@@ -1,5 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+// ─── Storage Keys ────────────────────────────────────────────────────────────
+
 const KEYS = {
   PROFILE: "steadyfolio_profile",
   ALLOCATION: "steadyfolio_allocation",
@@ -15,31 +17,92 @@ const KEYS = {
   BUDGET_CONFIG: "steadyfolio_budget_config",
 };
 
-export type IncomeFrequency = "weekly" | "biweekly" | "monthly";
+// ─── Income Frequency ────────────────────────────────────────────────────────
+
+export type IncomeFrequency = "daily" | "weekly" | "biweekly" | "fortnightly" | "semi-monthly" | "monthly" | "quarterly" | "annually" | "custom";
+
+export const INCOME_FREQUENCY_OPTIONS: { label: string; short: string; value: IncomeFrequency }[] = [
+  { label: "Daily", short: "/day", value: "daily" },
+  { label: "Weekly", short: "/wk", value: "weekly" },
+  { label: "Bi-weekly", short: "/2wk", value: "biweekly" },
+  { label: "Fortnightly", short: "/fn", value: "fortnightly" },
+  { label: "Semi-monthly", short: "/2mo", value: "semi-monthly" },
+  { label: "Monthly", short: "/mo", value: "monthly" },
+  { label: "Quarterly", short: "/qtr", value: "quarterly" },
+  { label: "Annually", short: "/yr", value: "annually" },
+];
+
+// ─── User Profile ────────────────────────────────────────────────────────────
 
 export interface UserProfile {
   afterTaxIncome: number;
   incomeFrequency: IncomeFrequency;
-  brokerage: string;
+  brokerages: string[];
   currency: string;
 }
 
+// ─── Currencies (sorted by region/importance) ────────────────────────────────
+
 export const CURRENCIES = [
+  // North America
   { symbol: "$", code: "USD", name: "US Dollar" },
   { symbol: "C$", code: "CAD", name: "Canadian Dollar" },
-  { symbol: "A$", code: "AUD", name: "Australian Dollar" },
+  { symbol: "MX$", code: "MXN", name: "Mexican Peso" },
+  // Europe
   { symbol: "\u20AC", code: "EUR", name: "Euro" },
   { symbol: "\u00A3", code: "GBP", name: "British Pound" },
-  { symbol: "\u00A5", code: "JPY", name: "Japanese Yen" },
-  { symbol: "\u20A9", code: "KRW", name: "Korean Won" },
   { symbol: "CHF", code: "CHF", name: "Swiss Franc" },
-  { symbol: "S$", code: "SGD", name: "Singapore Dollar" },
-  { symbol: "NZ$", code: "NZD", name: "New Zealand Dollar" },
-  { symbol: "HK$", code: "HKD", name: "Hong Kong Dollar" },
   { symbol: "kr", code: "SEK", name: "Swedish Krona" },
-  { symbol: "R$", code: "BRL", name: "Brazilian Real" },
+  { symbol: "kr", code: "NOK", name: "Norwegian Krone" },
+  { symbol: "kr", code: "DKK", name: "Danish Krone" },
+  { symbol: "kr", code: "ISK", name: "Icelandic Krona" },
+  { symbol: "z\u0142", code: "PLN", name: "Polish Zloty" },
+  { symbol: "K\u010D", code: "CZK", name: "Czech Koruna" },
+  { symbol: "Ft", code: "HUF", name: "Hungarian Forint" },
+  { symbol: "lei", code: "RON", name: "Romanian Leu" },
+  { symbol: "kn", code: "HRK", name: "Croatian Kuna" },
+  { symbol: "\u20BD", code: "RUB", name: "Russian Ruble" },
+  { symbol: "\u20B4", code: "UAH", name: "Ukrainian Hryvnia" },
+  // Asia-Pacific
+  { symbol: "\u00A5", code: "JPY", name: "Japanese Yen" },
+  { symbol: "\u00A5", code: "CNY", name: "Chinese Yuan" },
+  { symbol: "\u20A9", code: "KRW", name: "Korean Won" },
+  { symbol: "NT$", code: "TWD", name: "Taiwanese Dollar" },
+  { symbol: "S$", code: "SGD", name: "Singapore Dollar" },
+  { symbol: "HK$", code: "HKD", name: "Hong Kong Dollar" },
+  { symbol: "A$", code: "AUD", name: "Australian Dollar" },
+  { symbol: "NZ$", code: "NZD", name: "New Zealand Dollar" },
   { symbol: "\u20B9", code: "INR", name: "Indian Rupee" },
+  { symbol: "\u20B1", code: "PHP", name: "Philippine Peso" },
+  { symbol: "\u0E3F", code: "THB", name: "Thai Baht" },
+  { symbol: "RM", code: "MYR", name: "Malaysian Ringgit" },
+  { symbol: "Rp", code: "IDR", name: "Indonesian Rupiah" },
+  { symbol: "\u20AB", code: "VND", name: "Vietnamese Dong" },
+  { symbol: "\u20A8", code: "PKR", name: "Pakistani Rupee" },
+  { symbol: "\u09F3", code: "BDT", name: "Bangladeshi Taka" },
+  // Middle East
+  { symbol: "\u062F.\u0625", code: "AED", name: "UAE Dirham" },
+  { symbol: "\uFDFC", code: "SAR", name: "Saudi Riyal" },
+  { symbol: "\uFDFC", code: "QAR", name: "Qatari Riyal" },
+  { symbol: "\u062F.\u0643", code: "KWD", name: "Kuwaiti Dinar" },
+  { symbol: "BD", code: "BHD", name: "Bahraini Dinar" },
+  { symbol: "\uFDFC", code: "OMR", name: "Omani Rial" },
+  { symbol: "\u20AA", code: "ILS", name: "Israeli Shekel" },
+  { symbol: "\u20BA", code: "TRY", name: "Turkish Lira" },
+  // South America
+  { symbol: "R$", code: "BRL", name: "Brazilian Real" },
+  { symbol: "COL$", code: "COP", name: "Colombian Peso" },
+  { symbol: "CL$", code: "CLP", name: "Chilean Peso" },
+  { symbol: "S/", code: "PEN", name: "Peruvian Sol" },
+  { symbol: "AR$", code: "ARS", name: "Argentine Peso" },
+  // Africa
+  { symbol: "R", code: "ZAR", name: "South African Rand" },
+  { symbol: "E\u00A3", code: "EGP", name: "Egyptian Pound" },
+  { symbol: "\u20A6", code: "NGN", name: "Nigerian Naira" },
+  { symbol: "KSh", code: "KES", name: "Kenyan Shilling" },
 ];
+
+// ─── Asset Classes ───────────────────────────────────────────────────────────
 
 export interface AssetClassDef {
   key: string;
@@ -82,6 +145,25 @@ export const ASSET_CLASS_DATABASE: AssetClassDef[] = [
   { key: "defi", label: "DeFi", color: "#AF7AC5", description: "Decentralized finance protocols" },
   { key: "etfs", label: "ETFs (General)", color: "#5DADE2", description: "Exchange-traded funds" },
   { key: "indexFunds", label: "Index Funds", color: "#45B39D", description: "Passive index tracking funds" },
+  { key: "mbs", label: "Mortgage-Backed Securities", color: "#1F618D", description: "Agency & non-agency MBS" },
+  { key: "abs", label: "Asset-Backed Securities", color: "#2471A3", description: "ABS, CLOs & structured credit" },
+  { key: "structuredProducts", label: "Structured Products", color: "#154360", description: "CDOs, structured notes, warrants" },
+  { key: "convertibles", label: "Convertible Bonds", color: "#1B4F72", description: "Bonds convertible to equity" },
+  { key: "municipalBonds", label: "Municipal Bonds", color: "#1A5276", description: "Tax-exempt local government bonds" },
+  { key: "tips", label: "TIPS / Inflation-Linked", color: "#2E4053", description: "Treasury inflation-protected securities" },
+  { key: "preferredStock", label: "Preferred Stock", color: "#D4AC0D", description: "Preferred shares with fixed dividends" },
+  { key: "mlps", label: "MLPs", color: "#7E5109", description: "Master limited partnerships" },
+  { key: "closedEndFunds", label: "Closed-End Funds", color: "#6E2C00", description: "Traded closed-end investment funds" },
+  { key: "spacs", label: "SPACs", color: "#4A235A", description: "Special purpose acquisition companies" },
+  { key: "nfts", label: "NFTs & Digital Assets", color: "#6C3483", description: "Non-fungible tokens, digital collectibles" },
+  { key: "farmland", label: "Farmland & Timber", color: "#196F3D", description: "Agricultural land investments" },
+  { key: "privateCredit", label: "Private Credit", color: "#1A237E", description: "Direct lending, mezzanine debt" },
+  { key: "insurance", label: "Insurance Products", color: "#0D47A1", description: "Whole life, universal life, variable" },
+  { key: "treasuryBills", label: "Treasury Bills", color: "#283747", description: "Short-term government debt" },
+  { key: "corporateBonds", label: "Corporate Bonds", color: "#1B2631", description: "Investment-grade & high-yield corporate" },
+  { key: "socialImpact", label: "Social Impact / ESG", color: "#1E8449", description: "Environmental, social & governance funds" },
+  { key: "royalties", label: "Royalties", color: "#7D6608", description: "Music, patent, mineral royalty streams" },
+  { key: "crowdfunding", label: "Crowdfunding", color: "#922B21", description: "Equity & debt crowdfunding platforms" },
 ];
 
 export function searchAssetClasses(query: string, existingKeys: string[]): AssetClassDef[] {
@@ -103,6 +185,8 @@ export function getAssetColor(key: string, classes: AssetClassDef[]): string {
   return classes.find((a) => a.key === key)?.color || "#6B7785";
 }
 
+// ─── Allocations & Holdings ──────────────────────────────────────────────────
+
 export type AssetAllocation = Record<string, number>;
 export type ActualHoldings = Record<string, number>;
 
@@ -122,12 +206,17 @@ export function buildDefaultHoldings(classes: AssetClassDef[]): ActualHoldings {
   return hold;
 }
 
+// ─── Tickers ─────────────────────────────────────────────────────────────────
+
 export interface Ticker {
   id: string;
   symbol: string;
   name: string;
   allocation: number;
+  category?: "stocks" | "crypto" | "bonds" | "other";
 }
+
+// ─── DCA Schedules ───────────────────────────────────────────────────────────
 
 export type DCAFrequency = "weekly" | "biweekly" | "monthly" | "quarterly";
 
@@ -143,12 +232,56 @@ export interface DCASchedule {
   createdAt: string;
 }
 
+// ─── Spending ────────────────────────────────────────────────────────────────
+
 export interface SpendingCategory {
   id: string;
   name: string;
   percentage: number;
   type: "discretionary" | "non-discretionary";
 }
+
+export interface DefaultSpendingDef {
+  id: string;
+  name: string;
+  color: string;
+  type: "discretionary" | "non-discretionary";
+}
+
+export const DEFAULT_SPENDING_DATABASE: DefaultSpendingDef[] = [
+  { id: "housing", name: "Housing", color: "#FF6B6B", type: "non-discretionary" },
+  { id: "food", name: "Food & Groceries", color: "#F5A623", type: "non-discretionary" },
+  { id: "transport", name: "Transportation", color: "#4A90D9", type: "non-discretionary" },
+  { id: "health", name: "Health & Insurance", color: "#E67E22", type: "non-discretionary" },
+  { id: "savings", name: "Savings & Investments", color: "#00C9A7", type: "non-discretionary" },
+  { id: "entertainment", name: "Entertainment", color: "#9B59B6", type: "discretionary" },
+  { id: "other", name: "Other", color: "#6B7785", type: "discretionary" },
+  { id: "utilities", name: "Utilities", color: "#3498DB", type: "non-discretionary" },
+  { id: "subscriptions", name: "Subscriptions", color: "#8E44AD", type: "discretionary" },
+  { id: "dining", name: "Dining Out", color: "#E74C3C", type: "discretionary" },
+  { id: "clothing", name: "Clothing", color: "#2ECC71", type: "discretionary" },
+  { id: "education", name: "Education", color: "#1ABC9C", type: "non-discretionary" },
+  { id: "personal", name: "Personal Care", color: "#D35400", type: "discretionary" },
+  { id: "gifts", name: "Gifts & Donations", color: "#C0392B", type: "discretionary" },
+  { id: "travel", name: "Travel", color: "#2980B9", type: "discretionary" },
+  { id: "pets", name: "Pets", color: "#27AE60", type: "discretionary" },
+  { id: "childcare", name: "Childcare", color: "#F39C12", type: "non-discretionary" },
+  { id: "debt", name: "Debt Repayment", color: "#34495E", type: "non-discretionary" },
+  { id: "phone", name: "Phone & Internet", color: "#16A085", type: "non-discretionary" },
+  { id: "fitness", name: "Fitness & Sport", color: "#2E86C1", type: "discretionary" },
+  { id: "hobbies", name: "Hobbies", color: "#884EA0", type: "discretionary" },
+  { id: "alcohol", name: "Alcohol & Tobacco", color: "#922B21", type: "discretionary" },
+  { id: "maintenance", name: "Home Maintenance", color: "#5D6D7E", type: "non-discretionary" },
+];
+
+export function searchSpendingCategories(query: string, existingIds: string[]): DefaultSpendingDef[] {
+  const q = query.toLowerCase();
+  return DEFAULT_SPENDING_DATABASE.filter(
+    (c) => !existingIds.includes(c.id) && (c.name.toLowerCase().includes(q) || c.id.includes(q))
+  );
+}
+
+// ─── Budget Config ───────────────────────────────────────────────────────────
 
 export interface BudgetConfig {
   expenditureMode: "percentage" | "fixed";
@@ -161,6 +294,8 @@ export const DEFAULT_BUDGET_CONFIG: BudgetConfig = {
   expenditureValue: 70,
   discretionaryPct: 40,
 };
+
+// ─── Investment & Spending Logs ──────────────────────────────────────────────
 
 export interface InvestmentLogEntry {
   id: string;
@@ -178,6 +313,8 @@ export interface SpendingLogEntry {
   amount: number;
   note?: string;
 }
+
+// ─── Notification Settings ───────────────────────────────────────────────────
 
 export interface NotificationSettings {
   dcaReminders: boolean;
@@ -198,14 +335,10 @@ export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
 };
 
 export const DCA_REMINDER_OPTIONS = [
-  { label: "30 min before", value: 0.5 },
-  { label: "1 hour before", value: 1 },
-  { label: "2 hours before", value: 2 },
-  { label: "6 hours before", value: 6 },
-  { label: "12 hours before", value: 12 },
-  { label: "24 hours before", value: 24 },
-  { label: "2 days before", value: 48 },
-  { label: "1 week before", value: 168 },
+  { label: "1 hour", value: 1 },
+  { label: "1 day", value: 24 },
+  { label: "3 days", value: 72 },
+  { label: "1 week", value: 168 },
 ];
 
 export const REBALANCE_THRESHOLD_OPTIONS = [
@@ -222,6 +355,8 @@ export const BUDGET_ALERT_OPTIONS = [
   { label: "90% used", value: 90 },
   { label: "95% used", value: 95 },
 ];
+
+// ─── Brokerages ──────────────────────────────────────────────────────────────
 
 export interface BrokerDef {
   name: string;
@@ -336,6 +471,8 @@ export const BROKERAGES = [
   "Interactive Brokers", "Wealthsimple", "Questrade", "Other",
 ];
 
+// ─── Derived Lookups ─────────────────────────────────────────────────────────
+
 export const ASSET_CLASS_LABELS: Record<string, string> = Object.fromEntries(
   DEFAULT_ASSET_CLASSES.map((c) => [c.key, c.label])
 );
@@ -347,6 +484,8 @@ export const ASSET_CLASS_COLORS: Record<string, string> = Object.fromEntries(
 export const DEFAULT_ALLOCATION: AssetAllocation = buildDefaultAllocation(DEFAULT_ASSET_CLASSES);
 
 export const DEFAULT_HOLDINGS: ActualHoldings = buildDefaultHoldings(DEFAULT_ASSET_CLASSES);
+
+// ─── Popular Tickers ─────────────────────────────────────────────────────────
 
 export const POPULAR_TICKERS = [
   { symbol: "SPY", name: "S&P 500 ETF (US)" },
@@ -422,6 +561,8 @@ export const POPULAR_TICKERS = [
   { symbol: "MATIC", name: "Polygon" },
 ];
 
+// ─── Default Spending & Colors ───────────────────────────────────────────────
+
 export const DEFAULT_SPENDING: SpendingCategory[] = [
   { id: "housing", name: "Housing", percentage: 30, type: "non-discretionary" },
   { id: "food", name: "Food & Groceries", percentage: 15, type: "non-discretionary" },
@@ -432,21 +573,17 @@ export const DEFAULT_SPENDING: SpendingCategory[] = [
   { id: "other", name: "Other", percentage: 10, type: "discretionary" },
 ];
 
-export const SPENDING_COLORS: Record<string, string> = {
-  housing: "#FF6B6B",
-  food: "#F5A623",
-  transport: "#4A90D9",
-  savings: "#00C9A7",
-  entertainment: "#9B59B6",
-  health: "#E67E22",
-  other: "#6B7785",
-};
+export const SPENDING_COLORS: Record<string, string> = Object.fromEntries(
+  DEFAULT_SPENDING_DATABASE.map(c => [c.id, c.color])
+);
 
 export const EXTRA_SPENDING_COLORS = [
   "#E74C3C", "#3498DB", "#2ECC71", "#9B59B6", "#1ABC9C",
   "#E67E22", "#34495E", "#F39C12", "#D35400", "#27AE60",
   "#8E44AD", "#2980B9", "#C0392B", "#16A085",
 ];
+
+// ─── AsyncStorage Helpers ────────────────────────────────────────────────────
 
 async function getItem<T>(key: string, fallback: T): Promise<T> {
   try {
@@ -460,6 +597,8 @@ async function getItem<T>(key: string, fallback: T): Promise<T> {
 async function setItem<T>(key: string, value: T): Promise<void> {
   await AsyncStorage.setItem(key, JSON.stringify(value));
 }
+
+// ─── App Storage ─────────────────────────────────────────────────────────────
 
 export const AppStorage = {
   getProfile: () => getItem<UserProfile | null>(KEYS.PROFILE, null),
