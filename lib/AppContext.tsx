@@ -24,6 +24,8 @@ import {
   buildDefaultAllocation,
   buildDefaultHoldings,
   computeHoldingsFromTickers,
+  getAssetKeyForTicker,
+  computeTickerTotalsByAssetKey,
   SECURITY_TYPE_ASSET_CLASS_MAP,
 } from "./storage";
 import * as Crypto from "expo-crypto";
@@ -58,9 +60,11 @@ interface AppContextValue {
   investmentLog: InvestmentLogEntry[];
   addInvestmentLog: (entry: Omit<InvestmentLogEntry, "id">) => Promise<void>;
   logDCAInvestment: (scheduleId: string) => Promise<void>;
+  reverseDCAInvestment: (entryId: string) => Promise<void>;
   updateInvestmentLog: (id: string, updates: Partial<InvestmentLogEntry>) => Promise<void>;
   removeInvestmentLog: (id: string) => Promise<void>;
   syncTickerHoldings: () => Promise<void>;
+  tickerTotalsByAssetKey: Record<string, number>;
   spendingLog: SpendingLogEntry[];
   addSpendingLog: (entry: Omit<SpendingLogEntry, "id">) => Promise<void>;
   totalHoldings: number;
@@ -253,12 +257,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     setTickersState(updated);
     await AppStorage.setTickers(updated);
-    const newHoldings = computeHoldingsFromTickers(updated, actualHoldings, assetClasses);
-    if (JSON.stringify(newHoldings) !== JSON.stringify(actualHoldings)) {
-      setActualHoldingsState(newHoldings);
-      await AppStorage.setActualHoldings(newHoldings);
-    }
-  }, [tickers, actualHoldings, assetClasses]);
+  }, [tickers]);
 
   const addDCASchedule = useCallback(async (s: Omit<DCASchedule, "id" | "createdAt">) => {
     const newSchedule: DCASchedule = {
@@ -314,6 +313,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let tickerAmounts: { symbol: string; amount: number }[];
     let logAmount: number;
     let updatedTickers = [...tickers];
+    const holdingDeltas: Record<string, number> = {};
 
     if (schedule.tickerAllocations && schedule.tickerAllocations.length > 0) {
       tickerAmounts = [];
@@ -330,14 +330,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
             ...updatedTickers[existingIdx],
             allocation: updatedTickers[existingIdx].allocation + actualAmount,
           };
+          const assetKey = getAssetKeyForTicker(updatedTickers[existingIdx]);
+          if (assetKey) holdingDeltas[assetKey] = (holdingDeltas[assetKey] || 0) + actualAmount;
         } else {
-          updatedTickers.push({
+          const newTicker: Ticker = {
             id: ta.tickerId,
             symbol: ta.symbol,
             name: ta.symbol,
             allocation: actualAmount,
             securityType: inferSecurityType(ta.symbol, ""),
-          });
+          };
+          updatedTickers.push(newTicker);
+          const assetKey = getAssetKeyForTicker(newTicker);
+          if (assetKey) holdingDeltas[assetKey] = (holdingDeltas[assetKey] || 0) + actualAmount;
         }
       }
       logAmount = tickerAmounts.reduce((s, t) => s + t.amount, 0) || schedule.amount;
@@ -351,7 +356,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTickersState(updatedTickers);
     await AppStorage.setTickers(updatedTickers);
 
-    const newHoldings = computeHoldingsFromTickers(updatedTickers, actualHoldings, assetClasses);
+    const newHoldings = { ...actualHoldings };
+    const classKeys = assetClasses.map((c) => c.key);
+    Object.entries(holdingDeltas).forEach(([key, delta]) => {
+      if (classKeys.includes(key)) {
+        newHoldings[key] = (newHoldings[key] || 0) + delta;
+      }
+    });
     setActualHoldingsState(newHoldings);
     await AppStorage.setActualHoldings(newHoldings);
 
@@ -366,6 +377,41 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setInvestmentLogState(updatedLog);
     await AppStorage.setInvestmentLog(updatedLog);
   }, [tickers, dcaSchedules, investmentLog, actualHoldings, assetClasses]);
+
+  const reverseDCAInvestment = useCallback(async (entryId: string) => {
+    const entry = investmentLog.find((e) => e.id === entryId);
+    if (!entry) return;
+
+    let updatedTickers = [...tickers];
+    const holdingDeltas: Record<string, number> = {};
+
+    for (const ta of entry.tickers) {
+      const idx = updatedTickers.findIndex((t) => t.symbol === ta.symbol);
+      if (idx >= 0) {
+        const newAlloc = Math.max(0, updatedTickers[idx].allocation - ta.amount);
+        const assetKey = getAssetKeyForTicker(updatedTickers[idx]);
+        if (assetKey) holdingDeltas[assetKey] = (holdingDeltas[assetKey] || 0) - ta.amount;
+        updatedTickers[idx] = { ...updatedTickers[idx], allocation: newAlloc };
+      }
+    }
+
+    setTickersState(updatedTickers);
+    await AppStorage.setTickers(updatedTickers);
+
+    const newHoldings = { ...actualHoldings };
+    const classKeys = assetClasses.map((c) => c.key);
+    Object.entries(holdingDeltas).forEach(([key, delta]) => {
+      if (classKeys.includes(key)) {
+        newHoldings[key] = Math.max(0, (newHoldings[key] || 0) + delta);
+      }
+    });
+    setActualHoldingsState(newHoldings);
+    await AppStorage.setActualHoldings(newHoldings);
+
+    const updatedLog = investmentLog.filter((e) => e.id !== entryId);
+    setInvestmentLogState(updatedLog);
+    await AppStorage.setInvestmentLog(updatedLog);
+  }, [tickers, investmentLog, actualHoldings, assetClasses]);
 
   const addInvestmentLog = useCallback(async (entry: Omit<InvestmentLogEntry, "id">) => {
     const newEntry: InvestmentLogEntry = { ...entry, id: Crypto.randomUUID() };
@@ -402,6 +448,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return Object.values(actualHoldings).reduce((sum, v) => sum + v, 0);
   }, [actualHoldings]);
 
+  const tickerTotalsByAssetKey = useMemo(() => {
+    return computeTickerTotalsByAssetKey(tickers, assetClasses);
+  }, [tickers, assetClasses]);
+
   const value = useMemo(
     () => ({
       loading,
@@ -433,9 +483,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       investmentLog,
       addInvestmentLog,
       logDCAInvestment,
+      reverseDCAInvestment,
       updateInvestmentLog,
       removeInvestmentLog,
       syncTickerHoldings,
+      tickerTotalsByAssetKey,
       spendingLog,
       addSpendingLog,
       totalHoldings,
@@ -449,8 +501,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateTickerAllocations, dcaSchedules, addDCASchedule, updateDCASchedule,
       removeDCASchedule, spendingBudget, setSpendingBudget, budgetConfig,
       setBudgetConfig, actualHoldings, setActualHoldings, investmentLog,
-      addInvestmentLog, logDCAInvestment, updateInvestmentLog, removeInvestmentLog,
-      syncTickerHoldings, spendingLog, addSpendingLog,
+      addInvestmentLog, logDCAInvestment, reverseDCAInvestment,
+      updateInvestmentLog, removeInvestmentLog,
+      syncTickerHoldings, tickerTotalsByAssetKey, spendingLog, addSpendingLog,
       totalHoldings, notificationSettings, setNotificationSettings,
     ]
   );

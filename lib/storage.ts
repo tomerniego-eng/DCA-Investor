@@ -550,33 +550,43 @@ export function computeHoldingsFromTickers(
   currentHoldings: ActualHoldings,
   classes: AssetClassDef[]
 ): ActualHoldings {
-  const secTypeTotals: Partial<Record<SecurityType, number>> = {};
+  const classKeys = classes.map((c) => c.key);
+  const assetKeyTotals: Record<string, number> = {};
+
   tickerList.forEach((t) => {
     const st = t.securityType || "other";
-    secTypeTotals[st] = (secTypeTotals[st] || 0) + t.allocation;
+    const assetKey = SECURITY_TYPE_ASSET_CLASS_MAP[st];
+    if (assetKey && classKeys.includes(assetKey)) {
+      assetKeyTotals[assetKey] = (assetKeyTotals[assetKey] || 0) + t.allocation;
+    }
   });
 
   const updated = { ...currentHoldings };
-  const classKeys = classes.map((c) => c.key);
-
-  Object.entries(SECURITY_TYPE_ASSET_CLASS_MAP).forEach(([secType, assetKey]) => {
-    if (assetKey && classKeys.includes(assetKey)) {
-      const total = secTypeTotals[secType as SecurityType] || 0;
-      updated[assetKey] = total;
-    }
+  Object.entries(assetKeyTotals).forEach(([key, total]) => {
+    updated[key] = total;
   });
 
-  const etfAssetKey = classKeys.includes("etfs") ? "etfs" : null;
-  if (etfAssetKey) {
-    const etfTotal = secTypeTotals["etf"] || 0;
-    updated["etfs"] = etfTotal;
-    const stockOnlyTotal = secTypeTotals["stock"] || 0;
-    if (classKeys.includes("stocks")) {
-      updated["stocks"] = stockOnlyTotal;
-    }
-  }
-
   return updated;
+}
+
+export function getAssetKeyForTicker(ticker: Ticker): string {
+  const st = ticker.securityType || "other";
+  return SECURITY_TYPE_ASSET_CLASS_MAP[st] || "";
+}
+
+export function computeTickerTotalsByAssetKey(
+  tickerList: Ticker[],
+  classes: AssetClassDef[]
+): Record<string, number> {
+  const classKeys = classes.map((c) => c.key);
+  const totals: Record<string, number> = {};
+  tickerList.forEach((t) => {
+    const assetKey = getAssetKeyForTicker(t);
+    if (assetKey && classKeys.includes(assetKey)) {
+      totals[assetKey] = (totals[assetKey] || 0) + t.allocation;
+    }
+  });
+  return totals;
 }
 
 // ─── Derived Lookups ─────────────────────────────────────────────────────────

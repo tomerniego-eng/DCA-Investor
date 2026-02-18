@@ -44,6 +44,7 @@ export default function InvestScreen() {
     investmentLog,
     addInvestmentLog,
     logDCAInvestment,
+    reverseDCAInvestment,
     updateInvestmentLog,
     removeInvestmentLog,
   } = useApp();
@@ -379,11 +380,22 @@ export default function InvestScreen() {
                 <Pressable
                   onPress={() => {
                     Alert.alert(
-                      "Delete Entry",
-                      "Remove this investment record?",
+                      "Remove Investment",
+                      "Would you like to reverse this investment and reduce the corresponding ticker holding amounts?",
                       [
                         { text: "Cancel", style: "cancel" },
-                        { text: "Delete", style: "destructive", onPress: () => removeInvestmentLog(entry.id) },
+                        {
+                          text: "Reverse & Remove",
+                          style: "destructive",
+                          onPress: () => {
+                            reverseDCAInvestment(entry.id);
+                            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                          },
+                        },
+                        {
+                          text: "Remove Log Only",
+                          onPress: () => removeInvestmentLog(entry.id),
+                        },
                       ]
                     );
                   }}
@@ -830,7 +842,8 @@ const styles = StyleSheet.create({
     color: Colors.light.textSecondary,
   },
   allocInput: {
-    width: 72,
+    minWidth: 72,
+    maxWidth: 120,
     height: 36,
     borderRadius: 8,
     backgroundColor: Colors.light.inputBg,
