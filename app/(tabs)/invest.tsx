@@ -101,14 +101,27 @@ export default function InvestScreen() {
     const schedule = dcaSchedules.find((s) => s.id === scheduleId);
     if (!schedule) return;
 
-    const tickerAmounts = tickers
-      .filter((t) => t.allocation > 0)
-      .map((t) => ({
-        symbol: t.symbol,
-        amount: t.allocation,
-      }));
+    let tickerAmounts: { symbol: string; amount: number }[];
+    let logAmount: number;
 
-    const logAmount = tickerTotal > 0 ? tickerTotal : schedule.amount;
+    if (schedule.tickerAllocations && schedule.tickerAllocations.length > 0) {
+      tickerAmounts = schedule.tickerAllocations.map((ta) => {
+        const found = tickers.find((t) => t.id === ta.tickerId);
+        return {
+          symbol: found ? found.symbol : ta.symbol,
+          amount: ta.value,
+        };
+      });
+      logAmount = tickerAmounts.reduce((s, t) => s + t.amount, 0) || schedule.amount;
+    } else {
+      tickerAmounts = tickers
+        .filter((t) => t.allocation > 0)
+        .map((t) => ({
+          symbol: t.symbol,
+          amount: t.allocation,
+        }));
+      logAmount = tickerTotal > 0 ? tickerTotal : schedule.amount;
+    }
 
     await addInvestmentLog({
       date: new Date().toISOString(),
@@ -188,7 +201,7 @@ export default function InvestScreen() {
               {SECURITY_TYPE_ORDER.filter((type) => groupedTickers[type] && groupedTickers[type]!.length > 0).map((type) => {
                 const group = groupedTickers[type]!;
                 const groupTotal = group.reduce((s, t) => s + t.allocation, 0);
-                const pct = tickerTotal > 0 ? Math.round((groupTotal / tickerTotal) * 100) : 0;
+                const pct = tickerTotal > 0 ? ((groupTotal / tickerTotal) * 100).toFixed(1) : "0.0";
                 return (
                   <View key={type} style={styles.groupSection}>
                     <View style={styles.groupHeader}>
@@ -197,11 +210,18 @@ export default function InvestScreen() {
                         <Text style={styles.groupPct}>{pct}%</Text>
                       )}
                     </View>
-                    {group.map((ticker) => (
+                    {group.map((ticker) => {
+                      const tickerPctOfGroup = group.length > 1 && groupTotal > 0
+                        ? (ticker.allocation / groupTotal * 100).toFixed(1)
+                        : null;
+                      return (
                       <View key={ticker.id} style={styles.tickerRow}>
                         <View style={styles.tickerInfo}>
                           <Text style={styles.tickerSymbol}>{ticker.symbol}</Text>
                           <Text style={styles.tickerName}>{ticker.name}</Text>
+                          {tickerPctOfGroup !== null && (
+                            <Text style={styles.tickerPctLabel}>{tickerPctOfGroup}%</Text>
+                          )}
                         </View>
                         <View style={styles.tickerActions}>
                           <View style={styles.allocInputWrap}>
@@ -245,7 +265,8 @@ export default function InvestScreen() {
                           </Pressable>
                         </View>
                       </View>
-                    ))}
+                      );
+                    })}
                   </View>
                 );
               })}
@@ -770,6 +791,12 @@ const styles = StyleSheet.create({
     fontFamily: "DMSans_400Regular",
     color: Colors.light.textSecondary,
     marginTop: 2,
+  },
+  tickerPctLabel: {
+    fontSize: 11,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.gray300,
+    marginTop: 1,
   },
   tickerActions: {
     flexDirection: "row",

@@ -18,6 +18,7 @@ import { AllocationBar } from "@/components/AllocationBar";
 import {
   AssetAllocation,
   DCAFrequency,
+  DCATickerAllocation,
 } from "@/lib/storage";
 
 const FREQ_LABELS: Record<DCAFrequency, string> = {
@@ -303,20 +304,43 @@ export default function DashboardScreen() {
                 {FREQ_LABELS[nextSchedule.schedule.frequency]}
               </Text>
             </View>
-            {tickers.length > 0 && (
-              <View style={styles.tickerPreview}>
-                {tickers.slice(0, 4).map((t) => (
-                  <View key={t.id} style={styles.tickerChip}>
-                    <Text style={styles.tickerChipText}>
-                      {t.symbol} {curr}{t.allocation.toLocaleString()}
-                    </Text>
+            {(() => {
+              const scheduleAllocations = nextSchedule.schedule.tickerAllocations;
+              if (scheduleAllocations && scheduleAllocations.length > 0) {
+                return (
+                  <View style={styles.tickerPreview}>
+                    {scheduleAllocations.slice(0, 4).map((ta) => (
+                      <View key={ta.tickerId} style={styles.tickerChip}>
+                        <Text style={styles.tickerChipText}>
+                          {ta.symbol} {ta.mode === "fixed" ? `${curr}${ta.value.toLocaleString()}` : `${ta.value}%`}
+                        </Text>
+                      </View>
+                    ))}
+                    {scheduleAllocations.length > 4 && (
+                      <Text style={styles.moreText}>+{scheduleAllocations.length - 4} more</Text>
+                    )}
                   </View>
-                ))}
-                {tickers.length > 4 && (
-                  <Text style={styles.moreText}>+{tickers.length - 4} more</Text>
-                )}
-              </View>
-            )}
+                );
+              }
+              const activeTickers = tickers.filter((t) => t.allocation > 0);
+              if (activeTickers.length > 0) {
+                return (
+                  <View style={styles.tickerPreview}>
+                    {activeTickers.slice(0, 4).map((t) => (
+                      <View key={t.id} style={styles.tickerChip}>
+                        <Text style={styles.tickerChipText}>
+                          {t.symbol} {curr}{t.allocation.toLocaleString()}
+                        </Text>
+                      </View>
+                    ))}
+                    {activeTickers.length > 4 && (
+                      <Text style={styles.moreText}>+{activeTickers.length - 4} more</Text>
+                    )}
+                  </View>
+                );
+              }
+              return null;
+            })()}
           </View>
         )}
 

@@ -44,7 +44,8 @@ export default function BudgetScreen() {
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [configMode, setConfigMode] = useState<"percentage" | "fixed">(budgetConfig.expenditureMode);
   const [configValue, setConfigValue] = useState(budgetConfig.expenditureValue.toString());
-  const [configDiscPct, setConfigDiscPct] = useState(budgetConfig.discretionaryPct.toString());
+  const [configNonDiscMode, setConfigNonDiscMode] = useState<"percentage" | "fixed">("percentage");
+  const [configNonDiscValue, setConfigNonDiscValue] = useState((100 - budgetConfig.discretionaryPct).toString());
 
   const curr = profile?.currency || "$";
   const income = profile?.afterTaxIncome || 0;
@@ -158,17 +159,42 @@ export default function BudgetScreen() {
   const openConfigModal = () => {
     setConfigMode(budgetConfig.expenditureMode);
     setConfigValue(budgetConfig.expenditureValue.toString());
-    setConfigDiscPct(budgetConfig.discretionaryPct.toString());
+    setConfigNonDiscMode("percentage");
+    setConfigNonDiscValue((100 - budgetConfig.discretionaryPct).toString());
     setShowConfigModal(true);
   };
 
+  const configExpenditure = useMemo(() => {
+    const val = parseFloat(configValue) || 0;
+    if (configMode === "percentage") {
+      return income * (Math.min(Math.max(val, 1), 100) / 100);
+    }
+    return Math.max(val, 0);
+  }, [configMode, configValue, income]);
+
+  const configNonDiscAmount = useMemo(() => {
+    const ndVal = parseFloat(configNonDiscValue) || 0;
+    if (configNonDiscMode === "percentage") {
+      return configExpenditure * (Math.min(Math.max(ndVal, 0), 100) / 100);
+    }
+    return Math.max(ndVal, 0);
+  }, [configNonDiscMode, configNonDiscValue, configExpenditure]);
+
+  const configDiscAmount = useMemo(() => {
+    return Math.max(0, configExpenditure - configNonDiscAmount);
+  }, [configExpenditure, configNonDiscAmount]);
+
+  const configDiscPctDerived = useMemo(() => {
+    if (configExpenditure <= 0) return 100;
+    return Math.max(0, Math.min(100, (configDiscAmount / configExpenditure) * 100));
+  }, [configDiscAmount, configExpenditure]);
+
   const saveConfig = async () => {
     const val = parseFloat(configValue) || 0;
-    const disc = parseFloat(configDiscPct) || 0;
     await setBudgetConfig({
       expenditureMode: configMode,
       expenditureValue: configMode === "percentage" ? Math.min(Math.max(val, 1), 100) : Math.max(val, 0),
-      discretionaryPct: Math.min(Math.max(disc, 0), 100),
+      discretionaryPct: Math.round(configDiscPctDerived * 100) / 100,
     });
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setShowConfigModal(false);
@@ -273,17 +299,17 @@ export default function BudgetScreen() {
           </View>
           <View style={styles.configSplit}>
             <View style={styles.configSplitItem}>
-              <View style={[styles.configSplitDot, { backgroundColor: Colors.light.tint }]} />
-              <Text style={styles.configSplitLabel}>Discretionary</Text>
-              <Text style={styles.configSplitValue}>
-                {budgetConfig.discretionaryPct}% ({curr}{discretionaryBudget.toLocaleString(undefined, { maximumFractionDigits: 0 })})
-              </Text>
-            </View>
-            <View style={styles.configSplitItem}>
               <View style={[styles.configSplitDot, { backgroundColor: Colors.light.accent }]} />
               <Text style={styles.configSplitLabel}>Non-Discretionary</Text>
               <Text style={styles.configSplitValue}>
-                {100 - budgetConfig.discretionaryPct}% ({curr}{nonDiscretionaryBudget.toLocaleString(undefined, { maximumFractionDigits: 0 })})
+                {curr}{nonDiscretionaryBudget.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({Math.round(100 - budgetConfig.discretionaryPct)}%)
+              </Text>
+            </View>
+            <View style={styles.configSplitItem}>
+              <View style={[styles.configSplitDot, { backgroundColor: Colors.light.tint }]} />
+              <Text style={styles.configSplitLabel}>Discretionary</Text>
+              <Text style={styles.configSplitValue}>
+                {curr}{discretionaryBudget.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({Math.round(budgetConfig.discretionaryPct)}%)
               </Text>
             </View>
           </View>
@@ -423,30 +449,48 @@ export default function BudgetScreen() {
               />
             </View>
 
-            <Text style={styles.fieldLabel}>Discretionary Split (0-100%)</Text>
-            <View style={styles.splitRow}>
-              <View style={styles.splitInput}>
-                <Text style={styles.splitLabel}>Discretionary</Text>
-                <View style={styles.amountRow}>
-                  <TextInput
-                    style={[styles.amountInput, { flex: 1 }]}
-                    value={configDiscPct}
-                    onChangeText={(v) => {
-                      const num = parseInt(v) || 0;
-                      setConfigDiscPct(Math.min(num, 100).toString());
-                    }}
-                    keyboardType="numeric"
-                    maxLength={3}
-                  />
-                  <Text style={styles.amountCurr}>%</Text>
-                </View>
-              </View>
-              <View style={styles.splitInput}>
-                <Text style={styles.splitLabel}>Non-Discretionary</Text>
-                <View style={styles.splitValueBox}>
-                  <Text style={styles.splitValueText}>{100 - (parseInt(configDiscPct) || 0)}%</Text>
-                </View>
-              </View>
+            <Text style={styles.fieldLabel}>Non-Discretionary Amount</Text>
+            <View style={styles.modeToggle}>
+              <Pressable
+                style={[styles.modeBtn, configNonDiscMode === "percentage" && styles.modeBtnActive]}
+                onPress={() => {
+                  setConfigNonDiscMode("percentage");
+                  if (configExpenditure > 0) {
+                    const ndVal = parseFloat(configNonDiscValue) || 0;
+                    setConfigNonDiscValue(Math.round((ndVal / configExpenditure) * 100).toString());
+                  }
+                }}
+              >
+                <Text style={[styles.modeBtnText, configNonDiscMode === "percentage" && styles.modeBtnTextActive]}>% of Expenditure</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.modeBtn, configNonDiscMode === "fixed" && styles.modeBtnActive]}
+                onPress={() => {
+                  setConfigNonDiscMode("fixed");
+                  const ndPct = parseFloat(configNonDiscValue) || 0;
+                  setConfigNonDiscValue(Math.round(configExpenditure * (ndPct / 100)).toString());
+                }}
+              >
+                <Text style={[styles.modeBtnText, configNonDiscMode === "fixed" && styles.modeBtnTextActive]}>Fixed Amount</Text>
+              </Pressable>
+            </View>
+            <View style={[styles.amountRow, { marginTop: 8 }]}>
+              <Text style={styles.amountCurr}>{configNonDiscMode === "percentage" ? "%" : curr}</Text>
+              <TextInput
+                style={styles.amountInput}
+                value={configNonDiscValue}
+                onChangeText={setConfigNonDiscValue}
+                placeholder={configNonDiscMode === "percentage" ? "60" : "0"}
+                placeholderTextColor={Colors.light.gray300}
+                keyboardType="numeric"
+              />
+            </View>
+
+            <View style={styles.discSummary}>
+              <Text style={styles.discSummaryLabel}>Remaining for discretionary:</Text>
+              <Text style={styles.discSummaryValue}>
+                {curr}{configDiscAmount.toLocaleString(undefined, { maximumFractionDigits: 0 })} ({Math.round(configDiscPctDerived)}%)
+              </Text>
             </View>
 
             <Pressable style={styles.saveBtn} onPress={saveConfig}>
@@ -1097,6 +1141,26 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontFamily: "DMSans_600SemiBold",
     color: Colors.light.textSecondary,
+  },
+  discSummary: {
+    marginTop: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    backgroundColor: Colors.light.emeraldMuted,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  discSummaryLabel: {
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+  },
+  discSummaryValue: {
+    fontSize: 15,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.tintDark,
   },
   catRow: {
     maxHeight: 44,
