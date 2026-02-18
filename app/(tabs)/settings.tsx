@@ -71,7 +71,6 @@ export default function SettingsScreen() {
     tickers,
     updateTickerAllocations,
     syncTickerHoldings,
-    tickerTotalsByAssetKey,
     addUnsyncedHoldingKeys,
   } = useApp();
 
@@ -178,12 +177,12 @@ export default function SettingsScreen() {
 
       if (Math.abs(newVal - tickerSum) < 0.02) continue;
 
+      if (matchingTickers.length === 0) continue;
+
       if (matchingTickers.length === 1) {
         autoSyncUpdates.push({ id: matchingTickers[0].id, allocation: newVal });
-      } else if (matchingTickers.length > 1) {
+      } else {
         discrepancies.push({ label: cls.label, assetKey, newVal, tickerSum, tickerCount: matchingTickers.length });
-      } else if (matchingTickers.length === 0) {
-        discrepancies.push({ label: cls.label, assetKey, newVal, tickerSum: 0, tickerCount: 0 });
       }
     }
 
@@ -859,6 +858,89 @@ export default function SettingsScreen() {
               </>
             )}
           </View>
+          {!!holdingsMismatchInfo && (
+            <View style={styles.mismatchSheetOverlay}>
+              <Pressable style={styles.mismatchSheetDim} onPress={() => setHoldingsMismatchInfo(null)} />
+              <View style={[styles.mismatchSheet, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 20) }]}>
+                <View style={styles.mismatchHandle} />
+                <View style={styles.mismatchSheetHeader}>
+                  <View style={styles.mismatchIconWrap}>
+                    <Feather name="alert-triangle" size={22} color={Colors.light.accent} />
+                  </View>
+                  <Text style={styles.mismatchSheetTitle}>Holdings Don't Match Tickers</Text>
+                  <Pressable onPress={() => setHoldingsMismatchInfo(null)} hitSlop={12}>
+                    <Feather name="x" size={22} color={Colors.light.textSecondary} />
+                  </Pressable>
+                </View>
+                <Text style={styles.mismatchExplainer}>
+                  Some of your holding amounts differ from the ticker totals on Investments. Your current vs target table and net worth will use these holding values.
+                </Text>
+                <ScrollView style={styles.mismatchSheetScroll} showsVerticalScrollIndicator={false}>
+                  {holdingsMismatchInfo.discrepancies.map((d, i) => (
+                    <View key={d.assetKey} style={[styles.mismatchItem, i > 0 && { marginTop: 8 }]}>
+                      <View style={styles.mismatchItemHeader}>
+                        <View style={[styles.allocDot, { backgroundColor: assetColors[d.assetKey] }]} />
+                        <Text style={styles.mismatchItemTitle}>{d.label}</Text>
+                      </View>
+                      <View style={styles.mismatchCompare}>
+                        <View style={styles.mismatchCompareCol}>
+                          <Text style={styles.mismatchCompareLabel}>Holding entered</Text>
+                          <Text style={styles.mismatchCompareVal}>{curr}{d.newVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
+                        </View>
+                        <Feather name="arrow-right" size={14} color={Colors.light.gray300} style={{ marginHorizontal: 6, marginTop: 14 }} />
+                        <View style={styles.mismatchCompareCol}>
+                          <Text style={styles.mismatchCompareLabel}>Ticker total</Text>
+                          <Text style={[styles.mismatchCompareVal, { color: Colors.light.tint }]}>
+                            {curr}{d.tickerSum.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                  ))}
+                </ScrollView>
+                <View style={styles.mismatchSheetActions}>
+                  <Pressable
+                    style={styles.mismatchAdjustBtn}
+                    onPress={async () => {
+                      if (!holdingsMismatchInfo) return;
+                      await setActualHoldings(holdingsMismatchInfo.parsed);
+                      if (holdingsMismatchInfo.autoSyncUpdates.length > 0) {
+                        await updateTickerAllocations(holdingsMismatchInfo.autoSyncUpdates);
+                      }
+                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                      setHoldingsMismatchInfo(null);
+                      setShowEditHoldings(false);
+                      router.navigate("/(tabs)/invest");
+                    }}
+                  >
+                    <Feather name="sliders" size={16} color={Colors.light.white} />
+                    <Text style={styles.mismatchAdjustText}>Adjust Investments</Text>
+                  </Pressable>
+                  <Text style={styles.mismatchAdjustHint}>Saves holdings and takes you to Investments to update your tickers</Text>
+                  <Pressable
+                    style={styles.mismatchContinueBtn}
+                    onPress={async () => {
+                      if (!holdingsMismatchInfo) return;
+                      await setActualHoldings(holdingsMismatchInfo.parsed);
+                      if (holdingsMismatchInfo.autoSyncUpdates.length > 0) {
+                        await updateTickerAllocations(holdingsMismatchInfo.autoSyncUpdates);
+                      }
+                      await addUnsyncedHoldingKeys(
+                        holdingsMismatchInfo.discrepancies.map((d) => d.assetKey)
+                      );
+                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                      setHoldingsMismatchInfo(null);
+                      setShowEditHoldings(false);
+                    }}
+                  >
+                    <Feather name="check" size={16} color={Colors.light.text} />
+                    <Text style={styles.mismatchContinueText}>Continue with Discrepancy</Text>
+                  </Pressable>
+                  <Text style={styles.mismatchContinueHint}>Saves holdings as entered. Tracking and projections will use these holding values, not ticker amounts.</Text>
+                </View>
+              </View>
+            </View>
+          )}
         </View>
       </Modal>
 
@@ -1110,91 +1192,6 @@ export default function SettingsScreen() {
         </View>
       </Modal>
 
-      <Modal visible={!!holdingsMismatchInfo} animationType="slide" transparent>
-        <Pressable style={styles.mismatchOverlay} onPress={() => setHoldingsMismatchInfo(null)}>
-          <View />
-        </Pressable>
-        <View style={[styles.mismatchSheet, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 20) }]}>
-          <View style={styles.mismatchHandle} />
-          <View style={styles.mismatchSheetHeader}>
-            <View style={styles.mismatchIconWrap}>
-              <Feather name="alert-triangle" size={22} color={Colors.light.accent} />
-            </View>
-            <Text style={styles.mismatchSheetTitle}>Holdings Don't Match Tickers</Text>
-            <Pressable onPress={() => setHoldingsMismatchInfo(null)} hitSlop={12}>
-              <Feather name="x" size={22} color={Colors.light.textSecondary} />
-            </Pressable>
-          </View>
-          <Text style={styles.mismatchExplainer}>
-            Some of your holding amounts differ from the ticker totals on Investments. Your current vs target table and net worth will use these holding values.
-          </Text>
-          <ScrollView style={styles.mismatchSheetScroll} showsVerticalScrollIndicator={false}>
-            {holdingsMismatchInfo?.discrepancies.map((d, i) => (
-              <View key={d.assetKey} style={[styles.mismatchItem, i > 0 && { marginTop: 8 }]}>
-                <View style={styles.mismatchItemHeader}>
-                  <View style={[styles.allocDot, { backgroundColor: assetColors[d.assetKey] }]} />
-                  <Text style={styles.mismatchItemTitle}>{d.label}</Text>
-                </View>
-                <View style={styles.mismatchCompare}>
-                  <View style={styles.mismatchCompareCol}>
-                    <Text style={styles.mismatchCompareLabel}>Holding entered</Text>
-                    <Text style={styles.mismatchCompareVal}>{curr}{d.newVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
-                  </View>
-                  <Feather name="arrow-right" size={14} color={Colors.light.gray300} style={{ marginHorizontal: 6, marginTop: 14 }} />
-                  <View style={styles.mismatchCompareCol}>
-                    <Text style={styles.mismatchCompareLabel}>Ticker total</Text>
-                    <Text style={[styles.mismatchCompareVal, { color: d.tickerCount === 0 ? Colors.light.accent : Colors.light.tint }]}>
-                      {d.tickerCount === 0
-                        ? "No tickers"
-                        : `${curr}${d.tickerSum.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-            ))}
-          </ScrollView>
-          <View style={styles.mismatchSheetActions}>
-            <Pressable
-              style={styles.mismatchAdjustBtn}
-              onPress={async () => {
-                if (!holdingsMismatchInfo) return;
-                await setActualHoldings(holdingsMismatchInfo.parsed);
-                if (holdingsMismatchInfo.autoSyncUpdates.length > 0) {
-                  await updateTickerAllocations(holdingsMismatchInfo.autoSyncUpdates);
-                }
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                setHoldingsMismatchInfo(null);
-                setShowEditHoldings(false);
-                router.navigate("/(tabs)/invest");
-              }}
-            >
-              <Feather name="sliders" size={16} color={Colors.light.white} />
-              <Text style={styles.mismatchAdjustText}>Adjust Investments</Text>
-            </Pressable>
-            <Text style={styles.mismatchAdjustHint}>Saves holdings and takes you to Investments to update your tickers</Text>
-            <Pressable
-              style={styles.mismatchContinueBtn}
-              onPress={async () => {
-                if (!holdingsMismatchInfo) return;
-                await setActualHoldings(holdingsMismatchInfo.parsed);
-                if (holdingsMismatchInfo.autoSyncUpdates.length > 0) {
-                  await updateTickerAllocations(holdingsMismatchInfo.autoSyncUpdates);
-                }
-                await addUnsyncedHoldingKeys(
-                  holdingsMismatchInfo.discrepancies.map((d) => d.assetKey)
-                );
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                setHoldingsMismatchInfo(null);
-                setShowEditHoldings(false);
-              }}
-            >
-              <Feather name="check" size={16} color={Colors.light.text} />
-              <Text style={styles.mismatchContinueText}>Continue with Discrepancy</Text>
-            </Pressable>
-            <Text style={styles.mismatchContinueHint}>Saves holdings as entered. Tracking and projections will use these values, not ticker amounts.</Text>
-          </View>
-        </View>
-      </Modal>
 
     </View>
   );
@@ -1680,7 +1677,16 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: Colors.light.gray100,
   },
-  mismatchOverlay: {
+  mismatchSheetOverlay: {
+    position: "absolute" as const,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    justifyContent: "flex-end" as const,
+    zIndex: 100,
+  },
+  mismatchSheetDim: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.4)",
   },
