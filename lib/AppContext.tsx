@@ -246,11 +246,54 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await AppStorage.setTickers(updated);
   }, [tickers]);
 
+  const syncHoldingsFromTickers = useCallback(async (tickerList: Ticker[]) => {
+    const newTotals = computeTickerTotalsByAssetKey(tickerList, assetClasses);
+    setActualHoldingsState((prev) => {
+      const newHoldings = { ...prev };
+      let changed = false;
+      const allTickerAssetKeys = new Set(
+        tickerList.map((t) => getAssetKeyForTicker(t)).filter(Boolean)
+      );
+      allTickerAssetKeys.forEach((key) => {
+        const total = newTotals[key] || 0;
+        if (Math.abs((newHoldings[key] || 0) - total) >= 0.01) {
+          newHoldings[key] = total;
+          changed = true;
+        }
+      });
+      if (changed) {
+        AppStorage.setActualHoldings(newHoldings);
+        return newHoldings;
+      }
+      return prev;
+    });
+  }, [assetClasses]);
+
   const removeTicker = useCallback(async (id: string) => {
     const updated = tickers.filter((t) => t.id !== id);
     setTickersState(updated);
     await AppStorage.setTickers(updated);
-  }, [tickers]);
+    const allPriorKeys = new Set(
+      tickers.map((t) => getAssetKeyForTicker(t)).filter(Boolean)
+    );
+    const newTotals = computeTickerTotalsByAssetKey(updated, assetClasses);
+    setActualHoldingsState((prev) => {
+      const newHoldings = { ...prev };
+      let changed = false;
+      allPriorKeys.forEach((key) => {
+        const total = newTotals[key] || 0;
+        if (Math.abs((newHoldings[key] || 0) - total) >= 0.01) {
+          newHoldings[key] = total;
+          changed = true;
+        }
+      });
+      if (changed) {
+        AppStorage.setActualHoldings(newHoldings);
+        return newHoldings;
+      }
+      return prev;
+    });
+  }, [tickers, assetClasses]);
 
   const updateTickerAllocations = useCallback(async (updates: { id: string; allocation: number }[]) => {
     const updated = tickers.map((t) => {
@@ -259,20 +302,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     setTickersState(updated);
     await AppStorage.setTickers(updated);
-    const newTotals = computeTickerTotalsByAssetKey(updated, assetClasses);
-    const newHoldings = { ...actualHoldings };
-    let changed = false;
-    Object.entries(newTotals).forEach(([key, total]) => {
-      if (Math.abs((newHoldings[key] || 0) - total) >= 0.01) {
-        newHoldings[key] = total;
-        changed = true;
-      }
-    });
-    if (changed) {
-      setActualHoldingsState(newHoldings);
-      await AppStorage.setActualHoldings(newHoldings);
-    }
-  }, [tickers, actualHoldings, assetClasses]);
+    await syncHoldingsFromTickers(updated);
+  }, [tickers, syncHoldingsFromTickers]);
 
   const addDCASchedule = useCallback(async (s: Omit<DCASchedule, "id" | "createdAt">) => {
     const newSchedule: DCASchedule = {

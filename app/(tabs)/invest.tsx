@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -62,6 +62,19 @@ export default function InvestScreen() {
   const [schedTickerSearch, setSchedTickerSearch] = useState("");
 
   const [tickerAllocStr, setTickerAllocStr] = useState<Record<string, string>>({});
+  const [focusedTickerId, setFocusedTickerId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTickerAllocStr((prev) => {
+      const next: Record<string, string> = {};
+      for (const t of tickers) {
+        if (focusedTickerId === t.id && prev[t.id] !== undefined) {
+          next[t.id] = prev[t.id];
+        }
+      }
+      return next;
+    });
+  }, [tickers]);
 
   const tickerTotal = useMemo(() => tickers.reduce((s, t) => s + t.allocation, 0), [tickers]);
 
@@ -252,6 +265,12 @@ export default function InvestScreen() {
                             <TextInput
                               style={styles.allocInput}
                               value={tickerAllocStr[ticker.id] ?? ticker.allocation.toString()}
+                              onFocus={() => {
+                                setFocusedTickerId(ticker.id);
+                                if (tickerAllocStr[ticker.id] === undefined) {
+                                  setTickerAllocStr((prev) => ({ ...prev, [ticker.id]: ticker.allocation.toString() }));
+                                }
+                              }}
                               onChangeText={(v) => {
                                 const cleaned = v.replace(/[^0-9.]/g, "");
                                 const parts = cleaned.split(".");
@@ -261,9 +280,14 @@ export default function InvestScreen() {
                                 setTickerAllocStr((prev) => ({ ...prev, [ticker.id]: sanitized }));
                               }}
                               onBlur={() => {
+                                setFocusedTickerId(null);
                                 const val = parseFloat(tickerAllocStr[ticker.id]) || 0;
                                 updateTickerAllocations([{ id: ticker.id, allocation: val }]);
-                                setTickerAllocStr((prev) => ({ ...prev, [ticker.id]: val.toString() }));
+                                setTickerAllocStr((prev) => {
+                                  const next = { ...prev };
+                                  delete next[ticker.id];
+                                  return next;
+                                });
                               }}
                               keyboardType="decimal-pad"
                               placeholder="0"
