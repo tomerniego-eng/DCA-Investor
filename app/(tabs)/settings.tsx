@@ -809,13 +809,10 @@ export default function SettingsScreen() {
                     const key = c.key;
                     const tickerTotal = tickerTotalsByAssetKey[key] || 0;
                     const enteredVal = parseFloat(editHoldingsStr[key]) || 0;
-                    const reverseMapLocal: Record<string, SecurityType[]> = {};
-                    for (const [secType, ak] of Object.entries(SECURITY_TYPE_ASSET_CLASS_MAP)) {
-                      if (!reverseMapLocal[ak]) reverseMapLocal[ak] = [];
-                      reverseMapLocal[ak].push(secType as SecurityType);
-                    }
-                    const secTypes = reverseMapLocal[key] || [];
-                    const matchingTickerCount = tickers.filter((t) => secTypes.includes(t.securityType || "other")).length;
+                    const secTypesForKey = Object.entries(SECURITY_TYPE_ASSET_CLASS_MAP)
+                      .filter(([_, ak]) => ak === key)
+                      .map(([st]) => st as SecurityType);
+                    const matchingTickerCount = tickers.filter((t) => secTypesForKey.includes(t.securityType || "other")).length;
                     const hasMismatch = Math.abs(tickerTotal - enteredVal) > 0.01 && (tickerTotal > 0 || (enteredVal > 0 && matchingTickerCount === 0));
                     const noTickers = matchingTickerCount === 0 && enteredVal > 0;
                     return (
