@@ -16,8 +16,6 @@ import { useApp } from "@/lib/AppContext";
 import { RingChart } from "@/components/RingChart";
 import { AllocationBar } from "@/components/AllocationBar";
 import {
-  ASSET_CLASS_LABELS,
-  ASSET_CLASS_COLORS,
   AssetAllocation,
   DCAFrequency,
 } from "@/lib/storage";
@@ -64,6 +62,12 @@ function formatDaysUntil(date: Date): string {
   return `${diff} days`;
 }
 
+function formatCompact(val: number, currency: string): string {
+  if (val >= 1000000) return `${currency}${(val / 1000000).toFixed(1)}M`;
+  if (val >= 1000) return `${currency}${(val / 1000).toFixed(1)}K`;
+  return `${currency}${val.toFixed(0)}`;
+}
+
 export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
   const {
@@ -74,23 +78,27 @@ export default function DashboardScreen() {
     dcaSchedules,
     tickers,
     investmentLog,
+    assetClasses,
+    assetLabels,
+    assetColors,
+    budgetConfig,
   } = useApp();
 
   const ringSegments = useMemo(() => {
-    return (Object.keys(allocation) as Array<keyof AssetAllocation>).map((key) => ({
-      value: allocation[key],
-      color: ASSET_CLASS_COLORS[key],
+    return assetClasses.map((ac) => ({
+      value: allocation[ac.key] || 0,
+      color: assetColors[ac.key] || "#6B7785",
     }));
-  }, [allocation]);
+  }, [allocation, assetClasses, assetColors]);
 
   const actualPercentages = useMemo(() => {
     if (totalHoldings === 0) return null;
     const result: Record<string, number> = {};
-    (Object.keys(actualHoldings) as Array<keyof AssetAllocation>).forEach((key) => {
-      result[key] = (actualHoldings[key] / totalHoldings) * 100;
+    assetClasses.forEach((ac) => {
+      result[ac.key] = ((actualHoldings[ac.key] || 0) / totalHoldings) * 100;
     });
     return result;
-  }, [actualHoldings, totalHoldings]);
+  }, [actualHoldings, totalHoldings, assetClasses]);
 
   const nextSchedule = useMemo(() => {
     const active = dcaSchedules.filter((s) => s.active);
@@ -130,6 +138,10 @@ export default function DashboardScreen() {
   }, [investmentLog]);
 
   const curr = profile?.currency || "$";
+
+  const allocationKeys = useMemo(() => {
+    return assetClasses.map((ac) => ac.key);
+  }, [assetClasses]);
 
   return (
     <View style={styles.screen}>
@@ -207,18 +219,16 @@ export default function DashboardScreen() {
           <View style={styles.chartRow}>
             <RingChart segments={ringSegments} size={140} strokeWidth={12}>
               <Text style={styles.chartCenter}>
-                {(Object.keys(allocation) as Array<keyof AssetAllocation>).filter(
-                  (k) => allocation[k] > 0
-                ).length}
+                {allocationKeys.filter((k) => (allocation[k] || 0) > 0).length}
               </Text>
               <Text style={styles.chartCenterSub}>classes</Text>
             </RingChart>
             <View style={styles.legendCol}>
-              {(Object.keys(allocation) as Array<keyof AssetAllocation>).map((key) =>
-                allocation[key] > 0 ? (
+              {allocationKeys.map((key) =>
+                (allocation[key] || 0) > 0 ? (
                   <View key={key} style={styles.legendItem}>
-                    <View style={[styles.legendDot, { backgroundColor: ASSET_CLASS_COLORS[key] }]} />
-                    <Text style={styles.legendLabel}>{ASSET_CLASS_LABELS[key]}</Text>
+                    <View style={[styles.legendDot, { backgroundColor: assetColors[key] || "#6B7785" }]} />
+                    <Text style={styles.legendLabel}>{assetLabels[key] || key}</Text>
                     <Text style={styles.legendValue}>{allocation[key]}%</Text>
                   </View>
                 ) : null
@@ -230,19 +240,45 @@ export default function DashboardScreen() {
         {totalHoldings > 0 && actualPercentages && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Current vs Target</Text>
-            {(Object.keys(allocation) as Array<keyof AssetAllocation>).map((key) =>
-              allocation[key] > 0 || actualHoldings[key] > 0 ? (
-                <AllocationBar
-                  key={key}
-                  label={ASSET_CLASS_LABELS[key]}
-                  target={allocation[key]}
-                  actual={actualPercentages[key] || 0}
-                  color={ASSET_CLASS_COLORS[key]}
-                  amount={actualHoldings[key]}
-                  currency={curr}
-                />
-              ) : null
-            )}
+            {allocationKeys.map((key) => {
+              const targetPct = allocation[key] || 0;
+              const actualPct = actualPercentages[key] || 0;
+              const holdingAmt = actualHoldings[key] || 0;
+              if (targetPct <= 0 && holdingAmt <= 0) return null;
+
+              const targetAmt = totalHoldings * (targetPct / 100);
+              const dollarDev = holdingAmt - targetAmt;
+              const absDev = Math.abs(dollarDev);
+
+              return (
+                <View key={key}>
+                  <AllocationBar
+                    label={assetLabels[key] || key}
+                    target={targetPct}
+                    actual={actualPct}
+                    color={assetColors[key] || "#6B7785"}
+                    amount={holdingAmt}
+                    currency={curr}
+                    totalHoldings={totalHoldings}
+                  />
+                  <View style={styles.rebalanceRow}>
+                    <Text style={styles.rebalanceLabel}>Rebalance:</Text>
+                    <Text style={[
+                      styles.rebalanceAmount,
+                      dollarDev > 0
+                        ? { color: Colors.light.danger }
+                        : dollarDev < 0
+                          ? { color: Colors.light.tintDark }
+                          : { color: Colors.light.textSecondary }
+                    ]}>
+                      {dollarDev >= 0 ? "+" : "-"}{formatCompact(absDev, curr)}
+                    </Text>
+                    {dollarDev > 0 && <Text style={styles.rebalanceHint}>overweight</Text>}
+                    {dollarDev < 0 && <Text style={[styles.rebalanceHint, { color: Colors.light.tintDark }]}>underweight</Text>}
+                  </View>
+                </View>
+              );
+            })}
           </View>
         )}
 
@@ -417,6 +453,29 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: "DMSans_600SemiBold",
     color: Colors.light.text,
+  },
+  rebalanceRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: -10,
+    marginBottom: 12,
+    paddingLeft: 18,
+  },
+  rebalanceLabel: {
+    fontSize: 11,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+  },
+  rebalanceAmount: {
+    fontSize: 12,
+    fontFamily: "DMSans_700Bold",
+  },
+  rebalanceHint: {
+    fontSize: 10,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.danger,
+    opacity: 0.8,
   },
   nextDcaCard: {
     backgroundColor: Colors.light.navy,

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import {
   View,
   Text,
@@ -17,15 +17,21 @@ import Colors from "@/constants/colors";
 import { useApp } from "@/lib/AppContext";
 import { AllocationBar } from "@/components/AllocationBar";
 import {
-  BROKERAGES,
-  ASSET_CLASS_LABELS,
-  ASSET_CLASS_COLORS,
   AssetAllocation,
   ActualHoldings,
   CURRENCIES,
   IncomeFrequency,
   NotificationSettings,
   DEFAULT_NOTIFICATION_SETTINGS,
+  searchBrokers,
+  BROKER_REGIONS,
+  BrokerDef,
+  searchAssetClasses,
+  AssetClassDef,
+  DCA_REMINDER_OPTIONS,
+  REBALANCE_THRESHOLD_OPTIONS,
+  BUDGET_ALERT_OPTIONS,
+  DEFAULT_ASSET_CLASSES,
 } from "@/lib/storage";
 
 const FREQ_OPTIONS: { label: string; short: string; value: IncomeFrequency }[] = [
@@ -33,6 +39,8 @@ const FREQ_OPTIONS: { label: string; short: string; value: IncomeFrequency }[] =
   { label: "Bi-weekly", short: "/2wk", value: "biweekly" },
   { label: "Monthly", short: "/mo", value: "monthly" },
 ];
+
+const DEFAULT_KEYS = DEFAULT_ASSET_CLASSES.map((c) => c.key);
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
@@ -46,12 +54,20 @@ export default function SettingsScreen() {
     totalHoldings,
     notificationSettings,
     setNotificationSettings,
+    assetClasses,
+    assetLabels,
+    assetColors,
+    addAssetClass,
+    removeAssetClass,
+    budgetConfig,
+    setBudgetConfig,
   } = useApp();
 
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [showEditAllocation, setShowEditAllocation] = useState(false);
   const [showEditHoldings, setShowEditHoldings] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [showAddAssetClass, setShowAddAssetClass] = useState(false);
   const [editNotifSettings, setEditNotifSettings] = useState<NotificationSettings>({ ...notificationSettings });
 
   const [editIncome, setEditIncome] = useState(profile?.afterTaxIncome?.toString() || "");
@@ -61,10 +77,29 @@ export default function SettingsScreen() {
   const [editAlloc, setEditAlloc] = useState<AssetAllocation>({ ...allocation });
   const [editHoldingsStr, setEditHoldingsStr] = useState<Record<string, string>>({});
 
+  const [brokerSearch, setBrokerSearch] = useState("");
+  const [brokerRegion, setBrokerRegion] = useState("All");
+  const [assetClassSearch, setAssetClassSearch] = useState("");
+
   const curr = profile?.currency || "$";
   const allocTotal = Object.values(editAlloc).reduce((s, v) => s + v, 0);
 
   const freqShort = FREQ_OPTIONS.find(f => f.value === (profile?.incomeFrequency || "monthly"))?.short || "/mo";
+
+  const filteredBrokers = useMemo(
+    () => searchBrokers(brokerSearch, brokerRegion),
+    [brokerSearch, brokerRegion]
+  );
+
+  const existingAssetKeys = useMemo(
+    () => assetClasses.map((c) => c.key),
+    [assetClasses]
+  );
+
+  const filteredAssetClasses = useMemo(
+    () => (assetClassSearch.length > 0 ? searchAssetClasses(assetClassSearch, existingAssetKeys) : []),
+    [assetClassSearch, existingAssetKeys]
+  );
 
   const saveProfile = async () => {
     await setProfile({
@@ -85,8 +120,8 @@ export default function SettingsScreen() {
 
   const saveHoldings = async () => {
     const parsed: ActualHoldings = {} as ActualHoldings;
-    (Object.keys(actualHoldings) as Array<keyof ActualHoldings>).forEach((k) => {
-      parsed[k] = parseFloat(editHoldingsStr[k]) || 0;
+    assetClasses.forEach((c) => {
+      parsed[c.key] = parseFloat(editHoldingsStr[c.key]) || 0;
     });
     await setActualHoldings(parsed);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -95,12 +130,31 @@ export default function SettingsScreen() {
 
   const actualPercentages = totalHoldings > 0
     ? Object.fromEntries(
-        (Object.keys(actualHoldings) as Array<keyof ActualHoldings>).map((k) => [
-          k,
-          (actualHoldings[k] / totalHoldings) * 100,
+        assetClasses.map((c) => [
+          c.key,
+          (actualHoldings[c.key] / totalHoldings) * 100,
         ])
       )
     : null;
+
+  const handleAddAssetClass = async (def: AssetClassDef) => {
+    await addAssetClass(def);
+    setEditAlloc((prev) => ({ ...prev, [def.key]: 0 }));
+    setAssetClassSearch("");
+    setShowAddAssetClass(false);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  };
+
+  const handleRemoveAssetClass = async (key: string) => {
+    if (DEFAULT_KEYS.includes(key)) return;
+    await removeAssetClass(key);
+    setEditAlloc((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  };
 
   return (
     <View style={styles.screen}>
@@ -124,6 +178,8 @@ export default function SettingsScreen() {
             setEditBrokerage(profile?.brokerage || "");
             setEditCurrency(profile?.currency || "$");
             setEditFrequency(profile?.incomeFrequency || "monthly");
+            setBrokerSearch("");
+            setBrokerRegion("All");
             setShowEditProfile(true);
           }}
         >
@@ -156,9 +212,9 @@ export default function SettingsScreen() {
             <View style={styles.cardInfo}>
               <Text style={styles.cardLabel}>Target Allocation</Text>
               <Text style={styles.cardDesc}>
-                {(Object.keys(allocation) as Array<keyof AssetAllocation>)
-                  .filter((k) => allocation[k] > 0)
-                  .map((k) => `${ASSET_CLASS_LABELS[k]} ${allocation[k]}%`)
+                {assetClasses
+                  .filter((c) => allocation[c.key] > 0)
+                  .map((c) => `${assetLabels[c.key]} ${allocation[c.key]}%`)
                   .join(", ")}
               </Text>
             </View>
@@ -170,8 +226,8 @@ export default function SettingsScreen() {
           style={styles.card}
           onPress={() => {
             const strMap: Record<string, string> = {};
-            (Object.keys(actualHoldings) as Array<keyof ActualHoldings>).forEach((k) => {
-              strMap[k] = actualHoldings[k] > 0 ? actualHoldings[k].toString() : "";
+            assetClasses.forEach((c) => {
+              strMap[c.key] = actualHoldings[c.key] > 0 ? actualHoldings[c.key].toString() : "";
             });
             setEditHoldingsStr(strMap);
             setShowEditHoldings(true);
@@ -205,10 +261,11 @@ export default function SettingsScreen() {
             <View style={styles.cardInfo}>
               <Text style={styles.cardLabel}>Notifications</Text>
               <Text style={styles.cardDesc}>
-                {notificationSettings.dcaReminders || notificationSettings.budgetAlerts
+                {notificationSettings.dcaReminders || notificationSettings.budgetAlerts || notificationSettings.rebalanceAlerts
                   ? [
                       notificationSettings.dcaReminders && "DCA reminders on",
                       notificationSettings.budgetAlerts && "Budget alerts on",
+                      notificationSettings.rebalanceAlerts && "Rebalance alerts on",
                     ]
                       .filter(Boolean)
                       .join(", ")
@@ -222,19 +279,40 @@ export default function SettingsScreen() {
         {totalHoldings > 0 && actualPercentages && (
           <View style={styles.holdingsCard}>
             <Text style={styles.holdingsTitle}>Portfolio Breakdown</Text>
-            {(Object.keys(allocation) as Array<keyof AssetAllocation>).map((key) =>
-              allocation[key] > 0 || actualHoldings[key] > 0 ? (
-                <AllocationBar
-                  key={key}
-                  label={ASSET_CLASS_LABELS[key]}
-                  target={allocation[key]}
-                  actual={actualPercentages[key] || 0}
-                  color={ASSET_CLASS_COLORS[key]}
-                  amount={actualHoldings[key]}
-                  currency={curr}
-                />
-              ) : null
-            )}
+            {assetClasses.map((c) => {
+              const key = c.key;
+              if (allocation[key] <= 0 && (actualHoldings[key] || 0) <= 0) return null;
+              const targetAmount = totalHoldings * ((allocation[key] || 0) / 100);
+              const holdingAmount = actualHoldings[key] || 0;
+              const dollarDeviation = holdingAmount - targetAmount;
+              const pctDeviation = (actualPercentages[key] || 0) - (allocation[key] || 0);
+              return (
+                <View key={key}>
+                  <AllocationBar
+                    label={assetLabels[key]}
+                    target={allocation[key] || 0}
+                    actual={actualPercentages[key] || 0}
+                    color={assetColors[key]}
+                    amount={holdingAmount}
+                    currency={curr}
+                  />
+                  <View style={styles.rebalanceRow}>
+                    <Text style={[
+                      styles.rebalanceTag,
+                      pctDeviation >= 0 ? styles.rebalanceOver : styles.rebalanceUnder,
+                    ]}>
+                      {pctDeviation >= 0 ? "+" : ""}{pctDeviation.toFixed(1)}% {pctDeviation >= 0 ? "overweight" : "underweight"}
+                    </Text>
+                    <Text style={[
+                      styles.rebalanceAmount,
+                      dollarDeviation >= 0 ? styles.rebalanceAmountOver : styles.rebalanceAmountUnder,
+                    ]}>
+                      {dollarDeviation >= 0 ? "+" : "-"}{curr}{Math.abs(dollarDeviation).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })}
           </View>
         )}
 
@@ -300,20 +378,65 @@ export default function SettingsScreen() {
               </View>
 
               <Text style={styles.fieldLabel}>Brokerage</Text>
-              {BROKERAGES.map((b) => (
-                <Pressable
-                  key={b}
-                  style={[styles.brokerOption, editBrokerage === b && styles.brokerOptionActive]}
-                  onPress={() => setEditBrokerage(b)}
-                >
-                  <Text style={[styles.brokerText, editBrokerage === b && styles.brokerTextActive]}>
-                    {b}
-                  </Text>
-                  {editBrokerage === b && (
-                    <Ionicons name="checkmark" size={18} color={Colors.light.tint} />
-                  )}
-                </Pressable>
-              ))}
+              <View style={styles.brokerSearchRow}>
+                <Feather name="search" size={16} color={Colors.light.gray300} />
+                <TextInput
+                  style={styles.brokerSearchInput}
+                  value={brokerSearch}
+                  onChangeText={(v) => {
+                    setBrokerSearch(v);
+                    setEditBrokerage(v);
+                  }}
+                  placeholder="Search or type broker name..."
+                  placeholderTextColor={Colors.light.gray300}
+                />
+                {brokerSearch.length > 0 && (
+                  <Pressable onPress={() => { setBrokerSearch(""); }}>
+                    <Feather name="x" size={16} color={Colors.light.gray300} />
+                  </Pressable>
+                )}
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.regionScroll}>
+                {BROKER_REGIONS.map((r) => (
+                  <Pressable
+                    key={r}
+                    style={[styles.regionChip, brokerRegion === r && styles.regionChipActive]}
+                    onPress={() => setBrokerRegion(r)}
+                  >
+                    <Text style={[styles.regionChipText, brokerRegion === r && styles.regionChipTextActive]}>{r}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+              <View style={styles.brokerList}>
+                {filteredBrokers.slice(0, 20).map((b) => (
+                  <Pressable
+                    key={b.name}
+                    style={[styles.brokerOption, editBrokerage === b.name && styles.brokerOptionActive]}
+                    onPress={() => {
+                      setEditBrokerage(b.name);
+                      setBrokerSearch(b.name);
+                    }}
+                  >
+                    <View>
+                      <Text style={[styles.brokerText, editBrokerage === b.name && styles.brokerTextActive]}>
+                        {b.name}
+                      </Text>
+                      <Text style={styles.brokerRegionText}>{b.region}</Text>
+                    </View>
+                    {editBrokerage === b.name && (
+                      <Ionicons name="checkmark" size={18} color={Colors.light.tint} />
+                    )}
+                  </Pressable>
+                ))}
+                {filteredBrokers.length === 0 && brokerSearch.length > 0 && (
+                  <View style={styles.customBrokerHint}>
+                    <Feather name="edit-3" size={14} color={Colors.light.textSecondary} />
+                    <Text style={styles.customBrokerText}>
+                      Using "{brokerSearch}" as custom broker
+                    </Text>
+                  </View>
+                )}
+              </View>
 
               <Pressable style={styles.saveBtn} onPress={saveProfile}>
                 <Text style={styles.saveBtnText}>Save</Text>
@@ -332,33 +455,59 @@ export default function SettingsScreen() {
                 <Feather name="x" size={24} color={Colors.light.text} />
               </Pressable>
             </View>
-            <View style={[styles.totalBadge, allocTotal === 100 ? styles.totalOk : styles.totalWarn]}>
-              <Text style={[styles.totalText, allocTotal === 100 ? styles.totalTextOk : styles.totalTextWarn]}>
-                Total: {allocTotal}%
-              </Text>
+            <View style={styles.allocHeaderRow}>
+              <View style={[styles.totalBadge, allocTotal === 100 ? styles.totalOk : styles.totalWarn]}>
+                <Text style={[styles.totalText, allocTotal === 100 ? styles.totalTextOk : styles.totalTextWarn]}>
+                  Total: {allocTotal}%
+                </Text>
+              </View>
+              <Pressable
+                style={styles.addAssetBtn}
+                onPress={() => {
+                  setAssetClassSearch("");
+                  setShowAddAssetClass(true);
+                }}
+              >
+                <Feather name="plus" size={16} color={Colors.light.tint} />
+                <Text style={styles.addAssetBtnText}>Add Class</Text>
+              </Pressable>
             </View>
             <ScrollView showsVerticalScrollIndicator={false}>
-              {(Object.keys(editAlloc) as Array<keyof AssetAllocation>).map((key) => (
-                <View key={key} style={styles.allocRow}>
-                  <View style={styles.allocLabel}>
-                    <View style={[styles.allocDot, { backgroundColor: ASSET_CLASS_COLORS[key] }]} />
-                    <Text style={styles.allocLabelText}>{ASSET_CLASS_LABELS[key]}</Text>
+              {assetClasses.map((c) => {
+                const key = c.key;
+                const isDefault = DEFAULT_KEYS.includes(key);
+                return (
+                  <View key={key} style={styles.allocRow}>
+                    <View style={styles.allocLabel}>
+                      <View style={[styles.allocDot, { backgroundColor: assetColors[key] }]} />
+                      <Text style={styles.allocLabelText}>{assetLabels[key]}</Text>
+                    </View>
+                    <View style={styles.allocActions}>
+                      <View style={styles.allocInputWrap}>
+                        <TextInput
+                          style={styles.allocInput}
+                          value={(editAlloc[key] ?? 0).toString()}
+                          onChangeText={(v) => {
+                            const num = parseInt(v) || 0;
+                            setEditAlloc((prev) => ({ ...prev, [key]: Math.min(num, 100) }));
+                          }}
+                          keyboardType="numeric"
+                          maxLength={3}
+                        />
+                        <Text style={styles.allocPercent}>%</Text>
+                      </View>
+                      {!isDefault && (
+                        <Pressable
+                          onPress={() => handleRemoveAssetClass(key)}
+                          style={styles.removeAssetBtn}
+                        >
+                          <Feather name="trash-2" size={14} color={Colors.light.danger} />
+                        </Pressable>
+                      )}
+                    </View>
                   </View>
-                  <View style={styles.allocInputWrap}>
-                    <TextInput
-                      style={styles.allocInput}
-                      value={editAlloc[key].toString()}
-                      onChangeText={(v) => {
-                        const num = parseInt(v) || 0;
-                        setEditAlloc((prev) => ({ ...prev, [key]: Math.min(num, 100) }));
-                      }}
-                      keyboardType="numeric"
-                      maxLength={3}
-                    />
-                    <Text style={styles.allocPercent}>%</Text>
-                  </View>
-                </View>
-              ))}
+                );
+              })}
               <Pressable
                 style={[styles.saveBtn, allocTotal !== 100 && styles.saveBtnDisabled]}
                 onPress={saveAllocation}
@@ -366,6 +515,60 @@ export default function SettingsScreen() {
               >
                 <Text style={styles.saveBtnText}>Save Allocation</Text>
               </Pressable>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={showAddAssetClass} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Add Asset Class</Text>
+              <Pressable onPress={() => setShowAddAssetClass(false)}>
+                <Feather name="x" size={24} color={Colors.light.text} />
+              </Pressable>
+            </View>
+            <View style={styles.brokerSearchRow}>
+              <Feather name="search" size={16} color={Colors.light.gray300} />
+              <TextInput
+                style={styles.brokerSearchInput}
+                value={assetClassSearch}
+                onChangeText={setAssetClassSearch}
+                placeholder="Search asset classes..."
+                placeholderTextColor={Colors.light.gray300}
+                autoFocus
+              />
+              {assetClassSearch.length > 0 && (
+                <Pressable onPress={() => setAssetClassSearch("")}>
+                  <Feather name="x" size={16} color={Colors.light.gray300} />
+                </Pressable>
+              )}
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              {filteredAssetClasses.map((ac) => (
+                <Pressable
+                  key={ac.key}
+                  style={styles.assetClassOption}
+                  onPress={() => handleAddAssetClass(ac)}
+                >
+                  <View style={styles.assetClassInfo}>
+                    <View style={[styles.allocDot, { backgroundColor: ac.color }]} />
+                    <View>
+                      <Text style={styles.assetClassName}>{ac.label}</Text>
+                      {ac.description && (
+                        <Text style={styles.assetClassDesc}>{ac.description}</Text>
+                      )}
+                    </View>
+                  </View>
+                  <Feather name="plus-circle" size={20} color={Colors.light.tint} />
+                </Pressable>
+              ))}
+              {assetClassSearch.length > 0 && filteredAssetClasses.length === 0 && (
+                <View style={styles.noResultsHint}>
+                  <Text style={styles.noResultsText}>No matching asset classes found</Text>
+                </View>
+              )}
             </ScrollView>
           </View>
         </View>
@@ -384,33 +587,36 @@ export default function SettingsScreen() {
               Enter the current value of your holdings in each asset class.
             </Text>
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              {(Object.keys(actualHoldings) as Array<keyof ActualHoldings>).map((key) => (
-                <View key={key} style={styles.holdingRow}>
-                  <View style={styles.holdingLabel}>
-                    <View style={[styles.allocDot, { backgroundColor: ASSET_CLASS_COLORS[key] }]} />
-                    <Text style={styles.allocLabelText}>{ASSET_CLASS_LABELS[key]}</Text>
+              {assetClasses.map((c) => {
+                const key = c.key;
+                return (
+                  <View key={key} style={styles.holdingRow}>
+                    <View style={styles.holdingLabel}>
+                      <View style={[styles.allocDot, { backgroundColor: assetColors[key] }]} />
+                      <Text style={styles.allocLabelText}>{assetLabels[key]}</Text>
+                    </View>
+                    <View style={styles.holdingInputWrap}>
+                      <Text style={styles.holdingCurr}>{curr}</Text>
+                      <TextInput
+                        style={styles.holdingInput}
+                        value={editHoldingsStr[key] ?? ""}
+                        onChangeText={(v) => {
+                          const cleaned = v.replace(/[^0-9.]/g, "");
+                          const parts = cleaned.split(".");
+                          const sanitized = parts.length > 2
+                            ? parts[0] + "." + parts.slice(1).join("")
+                            : cleaned;
+                          setEditHoldingsStr((prev) => ({ ...prev, [key]: sanitized }));
+                        }}
+                        keyboardType="decimal-pad"
+                        placeholder="0.00"
+                        placeholderTextColor={Colors.light.gray300}
+                        selectTextOnFocus
+                      />
+                    </View>
                   </View>
-                  <View style={styles.holdingInputWrap}>
-                    <Text style={styles.holdingCurr}>{curr}</Text>
-                    <TextInput
-                      style={styles.holdingInput}
-                      value={editHoldingsStr[key] ?? ""}
-                      onChangeText={(v) => {
-                        const cleaned = v.replace(/[^0-9.]/g, "");
-                        const parts = cleaned.split(".");
-                        const sanitized = parts.length > 2
-                          ? parts[0] + "." + parts.slice(1).join("")
-                          : cleaned;
-                        setEditHoldingsStr((prev) => ({ ...prev, [key]: sanitized }));
-                      }}
-                      keyboardType="decimal-pad"
-                      placeholder="0.00"
-                      placeholderTextColor={Colors.light.gray300}
-                      selectTextOnFocus
-                    />
-                  </View>
-                </View>
-              ))}
+                );
+              })}
               <Pressable style={styles.saveBtn} onPress={saveHoldings}>
                 <Text style={styles.saveBtnText}>Save Holdings</Text>
               </Pressable>
@@ -440,7 +646,10 @@ export default function SettingsScreen() {
               >
                 <View style={styles.notifToggleInfo}>
                   <Ionicons name="calendar-outline" size={20} color={Colors.light.tint} />
-                  <Text style={styles.notifToggleLabel}>DCA Reminders</Text>
+                  <View>
+                    <Text style={styles.notifToggleLabel}>DCA Reminders</Text>
+                    <Text style={styles.notifToggleDesc}>Get reminded before scheduled investments</Text>
+                  </View>
                 </View>
                 <View
                   style={[
@@ -461,11 +670,7 @@ export default function SettingsScreen() {
                 <View style={styles.notifChipsSection}>
                   <Text style={styles.notifChipsLabel}>Remind me</Text>
                   <View style={styles.notifChipsRow}>
-                    {[
-                      { label: "1 hour before", value: 1 },
-                      { label: "6 hours before", value: 6 },
-                      { label: "24 hours before", value: 24 },
-                    ].map((opt) => (
+                    {DCA_REMINDER_OPTIONS.map((opt) => (
                       <Pressable
                         key={opt.value}
                         style={[
@@ -498,13 +703,79 @@ export default function SettingsScreen() {
                 onPress={() =>
                   setEditNotifSettings((prev) => ({
                     ...prev,
+                    rebalanceAlerts: !prev.rebalanceAlerts,
+                  }))
+                }
+              >
+                <View style={styles.notifToggleInfo}>
+                  <Ionicons name="swap-horizontal-outline" size={20} color={Colors.light.accent} />
+                  <View>
+                    <Text style={styles.notifToggleLabel}>Rebalance Alerts</Text>
+                    <Text style={styles.notifToggleDesc}>Get notified when actual allocation deviates from target</Text>
+                  </View>
+                </View>
+                <View
+                  style={[
+                    styles.notifSwitch,
+                    editNotifSettings.rebalanceAlerts && styles.notifSwitchOn,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.notifSwitchThumb,
+                      editNotifSettings.rebalanceAlerts && styles.notifSwitchThumbOn,
+                    ]}
+                  />
+                </View>
+              </Pressable>
+
+              {editNotifSettings.rebalanceAlerts && (
+                <View style={styles.notifChipsSection}>
+                  <Text style={styles.notifChipsLabel}>Alert when deviation exceeds</Text>
+                  <View style={styles.notifChipsRow}>
+                    {REBALANCE_THRESHOLD_OPTIONS.map((opt) => (
+                      <Pressable
+                        key={opt.value}
+                        style={[
+                          styles.notifChip,
+                          editNotifSettings.rebalanceThreshold === opt.value && styles.notifChipActive,
+                        ]}
+                        onPress={() =>
+                          setEditNotifSettings((prev) => ({
+                            ...prev,
+                            rebalanceThreshold: opt.value,
+                          }))
+                        }
+                      >
+                        <Text
+                          style={[
+                            styles.notifChipText,
+                            editNotifSettings.rebalanceThreshold === opt.value && styles.notifChipTextActive,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              )}
+
+              <Pressable
+                style={styles.notifToggleRow}
+                onPress={() =>
+                  setEditNotifSettings((prev) => ({
+                    ...prev,
                     budgetAlerts: !prev.budgetAlerts,
                   }))
                 }
               >
                 <View style={styles.notifToggleInfo}>
                   <Ionicons name="wallet-outline" size={20} color="#E67E22" />
-                  <Text style={styles.notifToggleLabel}>Budget Alerts</Text>
+                  <View>
+                    <Text style={styles.notifToggleLabel}>Budget Alerts</Text>
+                    <Text style={styles.notifToggleDesc}>Get notified when spending approaches budget limit</Text>
+                  </View>
                 </View>
                 <View
                   style={[
@@ -520,6 +791,38 @@ export default function SettingsScreen() {
                   />
                 </View>
               </Pressable>
+
+              {editNotifSettings.budgetAlerts && (
+                <View style={styles.notifChipsSection}>
+                  <Text style={styles.notifChipsLabel}>Alert when budget usage reaches</Text>
+                  <View style={styles.notifChipsRow}>
+                    {BUDGET_ALERT_OPTIONS.map((opt) => (
+                      <Pressable
+                        key={opt.value}
+                        style={[
+                          styles.notifChip,
+                          editNotifSettings.budgetAlertThreshold === opt.value && styles.notifChipActive,
+                        ]}
+                        onPress={() =>
+                          setEditNotifSettings((prev) => ({
+                            ...prev,
+                            budgetAlertThreshold: opt.value,
+                          }))
+                        }
+                      >
+                        <Text
+                          style={[
+                            styles.notifChipText,
+                            editNotifSettings.budgetAlertThreshold === opt.value && styles.notifChipTextActive,
+                          ]}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </View>
+              )}
 
               <Pressable
                 style={styles.saveBtn}
@@ -602,6 +905,40 @@ const styles = StyleSheet.create({
     fontFamily: "DMSans_700Bold",
     color: Colors.light.text,
     marginBottom: 16,
+  },
+  rebalanceRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: -10,
+    marginBottom: 12,
+    paddingHorizontal: 2,
+  },
+  rebalanceTag: {
+    fontSize: 11,
+    fontFamily: "DMSans_500Medium",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    overflow: "hidden",
+  },
+  rebalanceOver: {
+    backgroundColor: Colors.light.dangerMuted,
+    color: Colors.light.danger,
+  },
+  rebalanceUnder: {
+    backgroundColor: Colors.light.emeraldMuted,
+    color: Colors.light.tintDark,
+  },
+  rebalanceAmount: {
+    fontSize: 12,
+    fontFamily: "DMSans_600SemiBold",
+  },
+  rebalanceAmountOver: {
+    color: Colors.light.danger,
+  },
+  rebalanceAmountUnder: {
+    color: Colors.light.tintDark,
   },
   aboutCard: {
     backgroundColor: Colors.light.card,
@@ -739,6 +1076,51 @@ const styles = StyleSheet.create({
     fontFamily: "DMSans_600SemiBold",
     color: Colors.light.text,
   },
+  brokerSearchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: Colors.light.inputBg,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    height: 44,
+    marginBottom: 8,
+  },
+  brokerSearchInput: {
+    flex: 1,
+    fontSize: 14,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.text,
+    height: 44,
+  },
+  regionScroll: {
+    marginBottom: 8,
+    maxHeight: 36,
+  },
+  regionChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: Colors.light.inputBg,
+    marginRight: 6,
+  },
+  regionChipActive: {
+    backgroundColor: Colors.light.emeraldMuted,
+    borderWidth: 1,
+    borderColor: Colors.light.tint,
+  },
+  regionChipText: {
+    fontSize: 12,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+  },
+  regionChipTextActive: {
+    color: Colors.light.tintDark,
+    fontFamily: "DMSans_600SemiBold",
+  },
+  brokerList: {
+    maxHeight: 200,
+  },
   brokerOption: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -760,12 +1142,50 @@ const styles = StyleSheet.create({
     fontFamily: "DMSans_600SemiBold",
     color: Colors.light.tintDark,
   },
+  brokerRegionText: {
+    fontSize: 11,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.gray300,
+    marginTop: 1,
+  },
+  customBrokerHint: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+  },
+  customBrokerText: {
+    fontSize: 13,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    fontStyle: "italic" as const,
+  },
+  allocHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 12,
+  },
+  addAssetBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: Colors.light.emeraldMuted,
+  },
+  addAssetBtnText: {
+    fontSize: 13,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.tintDark,
+  },
   totalBadge: {
     alignSelf: "flex-start",
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 20,
-    marginBottom: 12,
   },
   totalOk: { backgroundColor: Colors.light.emeraldMuted },
   totalWarn: { backgroundColor: Colors.light.dangerMuted },
@@ -796,6 +1216,11 @@ const styles = StyleSheet.create({
     fontFamily: "DMSans_500Medium",
     color: Colors.light.text,
   },
+  allocActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   allocInputWrap: {
     flexDirection: "row",
     alignItems: "center",
@@ -814,6 +1239,49 @@ const styles = StyleSheet.create({
   allocPercent: {
     fontSize: 13,
     fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+  },
+  removeAssetBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: Colors.light.dangerMuted,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  assetClassOption: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 14,
+    paddingHorizontal: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.gray100,
+  },
+  assetClassInfo: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    flex: 1,
+  },
+  assetClassName: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  assetClassDesc: {
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginTop: 2,
+  },
+  noResultsHint: {
+    paddingVertical: 20,
+    alignItems: "center",
+  },
+  noResultsText: {
+    fontSize: 13,
+    fontFamily: "DMSans_400Regular",
     color: Colors.light.textSecondary,
   },
   holdingsDesc: {
@@ -886,11 +1354,19 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
+    flex: 1,
+    paddingRight: 12,
   },
   notifToggleLabel: {
     fontSize: 15,
     fontFamily: "DMSans_500Medium",
     color: Colors.light.text,
+  },
+  notifToggleDesc: {
+    fontSize: 11,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginTop: 2,
   },
   notifSwitch: {
     width: 48,

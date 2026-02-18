@@ -9,13 +9,25 @@ interface AllocationBarProps {
   color: string;
   amount?: number;
   currency?: string;
+  totalHoldings?: number;
 }
 
-export function AllocationBar({ label, target, actual, color, amount, currency = "$" }: AllocationBarProps) {
+export function AllocationBar({ label, target, actual, color, amount, currency = "$", totalHoldings = 0 }: AllocationBarProps) {
   const deviation = actual - target;
   const deviationAbs = Math.abs(deviation);
   const isOver = deviation > 0;
   const isWarning = deviationAbs > 5;
+
+  const targetAmount = totalHoldings * (target / 100);
+  const actualAmount = amount ?? (totalHoldings * (actual / 100));
+  const dollarDeviation = actualAmount - targetAmount;
+  const absDollarDev = Math.abs(dollarDeviation);
+
+  const formatCompact = (val: number): string => {
+    if (val >= 1000000) return `${(val / 1000000).toFixed(1)}M`;
+    if (val >= 1000) return `${(val / 1000).toFixed(1)}K`;
+    return val.toFixed(0);
+  };
 
   return (
     <View style={styles.container}>
@@ -31,6 +43,18 @@ export function AllocationBar({ label, target, actual, color, amount, currency =
           <Text style={[styles.deviation, isWarning ? styles.deviationWarning : styles.deviationOk]}>
             {deviation >= 0 ? "+" : ""}{deviation.toFixed(1)}%
           </Text>
+          {totalHoldings > 0 && (
+            <Text style={[
+              styles.dollarDev,
+              dollarDeviation > 0
+                ? { color: Colors.light.danger }
+                : dollarDeviation < 0
+                  ? { color: Colors.light.tintDark }
+                  : { color: Colors.light.textSecondary }
+            ]}>
+              {dollarDeviation >= 0 ? "+" : "-"}{currency}{formatCompact(absDollarDev)}
+            </Text>
+          )}
         </View>
       </View>
       <View style={styles.barContainer}>
@@ -88,7 +112,7 @@ const styles = StyleSheet.create({
   valueRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 6,
   },
   amount: {
     fontSize: 13,
@@ -110,6 +134,10 @@ const styles = StyleSheet.create({
   deviationWarning: {
     backgroundColor: Colors.light.dangerMuted,
     color: Colors.light.danger,
+  },
+  dollarDev: {
+    fontSize: 11,
+    fontFamily: "DMSans_600SemiBold",
   },
   barContainer: {
     height: 8,

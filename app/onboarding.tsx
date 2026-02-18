@@ -19,13 +19,15 @@ import { LinearGradient } from "expo-linear-gradient";
 import Colors from "@/constants/colors";
 import { useApp } from "@/lib/AppContext";
 import {
-  BROKERAGES,
-  ASSET_CLASS_LABELS,
-  ASSET_CLASS_COLORS,
   AssetAllocation,
-  DEFAULT_ALLOCATION,
   CURRENCIES,
   IncomeFrequency,
+  searchBrokers,
+  BROKER_REGIONS,
+  BrokerDef,
+  searchAssetClasses,
+  AssetClassDef,
+  EXTRA_SPENDING_COLORS,
 } from "@/lib/storage";
 
 type Step = "welcome" | "income" | "brokerage" | "allocation" | "done";
@@ -36,19 +38,48 @@ const FREQ_OPTIONS: { label: string; value: IncomeFrequency }[] = [
   { label: "Monthly", value: "monthly" },
 ];
 
+const CUSTOM_COLOR_PALETTE = [
+  "#E74C3C", "#3498DB", "#2ECC71", "#9B59B6", "#1ABC9C",
+  "#E67E22", "#F39C12", "#D35400", "#27AE60", "#8E44AD",
+  "#2980B9", "#C0392B", "#16A085", "#34495E",
+];
+
 export default function OnboardingScreen() {
   const insets = useSafeAreaInsets();
-  const { setProfile, setAllocation, setOnboardingDone } = useApp();
+  const {
+    setProfile,
+    allocation,
+    setAllocation,
+    setOnboardingDone,
+    assetClasses,
+    assetLabels,
+    assetColors,
+    addAssetClass,
+    removeAssetClass,
+  } = useApp();
   const [step, setStep] = useState<Step>("welcome");
   const [income, setIncome] = useState("");
   const [currencyIndex, setCurrencyIndex] = useState(0);
   const [incomeFrequency, setIncomeFrequency] = useState<IncomeFrequency>("monthly");
   const [brokerage, setBrokerage] = useState("");
-  const [alloc, setAlloc] = useState<AssetAllocation>({ ...DEFAULT_ALLOCATION });
+  const [alloc, setAlloc] = useState<AssetAllocation>({ ...allocation });
   const [showCurrencyPicker, setShowCurrencyPicker] = useState(false);
+
+  const [brokerSearch, setBrokerSearch] = useState("");
+  const [brokerRegion, setBrokerRegion] = useState("All");
+  const [showOtherBroker, setShowOtherBroker] = useState(false);
+  const [otherBrokerName, setOtherBrokerName] = useState("");
+
+  const [showAddAssetModal, setShowAddAssetModal] = useState(false);
+  const [assetSearchQuery, setAssetSearchQuery] = useState("");
+  const [showCustomAsset, setShowCustomAsset] = useState(false);
+  const [customAssetName, setCustomAssetName] = useState("");
+  const [customAssetColor, setCustomAssetColor] = useState(CUSTOM_COLOR_PALETTE[0]);
 
   const selectedCurrency = CURRENCIES[currencyIndex];
   const allocTotal = Object.values(alloc).reduce((s, v) => s + v, 0);
+
+  const filteredBrokers = searchBrokers(brokerSearch, brokerRegion);
 
   const handleNext = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -71,7 +102,7 @@ export default function OnboardingScreen() {
     }
   };
 
-  const updateAlloc = (key: keyof AssetAllocation, value: string) => {
+  const updateAlloc = (key: string, value: string) => {
     const num = parseInt(value) || 0;
     setAlloc((prev) => ({ ...prev, [key]: Math.min(num, 100) }));
   };
@@ -82,6 +113,49 @@ export default function OnboardingScreen() {
     if (step === "allocation") return allocTotal === 100;
     return true;
   };
+
+  const handleSelectBroker = (name: string) => {
+    setBrokerage(name);
+    setShowOtherBroker(false);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
+
+  const handleAddAssetClass = async (def: AssetClassDef) => {
+    await addAssetClass(def);
+    setAlloc((prev) => ({ ...prev, [def.key]: 0 }));
+    setShowAddAssetModal(false);
+    setAssetSearchQuery("");
+    setShowCustomAsset(false);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  };
+
+  const handleRemoveAssetClass = async (key: string) => {
+    await removeAssetClass(key);
+    setAlloc((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
+
+  const handleCreateCustomAsset = () => {
+    if (!customAssetName.trim()) return;
+    const key = customAssetName.trim().toLowerCase().replace(/[^a-z0-9]/g, "") + Date.now().toString(36);
+    const def: AssetClassDef = {
+      key,
+      label: customAssetName.trim(),
+      color: customAssetColor,
+    };
+    handleAddAssetClass(def);
+    setCustomAssetName("");
+    setCustomAssetColor(CUSTOM_COLOR_PALETTE[0]);
+  };
+
+  const existingKeys = assetClasses.map((c) => c.key);
+  const assetSearchResults = assetSearchQuery.length > 0
+    ? searchAssetClasses(assetSearchQuery, existingKeys)
+    : searchAssetClasses("", existingKeys);
 
   const renderStep = () => {
     switch (step) {
@@ -175,36 +249,127 @@ export default function OnboardingScreen() {
             <Text style={styles.stepDesc}>
               Select the brokerage you use for reference tracking. This is just for your records.
             </Text>
+
+            <View style={styles.searchInputWrap}>
+              <Feather name="search" size={18} color="rgba(255,255,255,0.4)" />
+              <TextInput
+                style={styles.searchInput}
+                value={brokerSearch}
+                onChangeText={setBrokerSearch}
+                placeholder="Search brokers..."
+                placeholderTextColor="rgba(255,255,255,0.3)"
+              />
+              {brokerSearch.length > 0 && (
+                <Pressable onPress={() => setBrokerSearch("")}>
+                  <Feather name="x" size={16} color="rgba(255,255,255,0.4)" />
+                </Pressable>
+              )}
+            </View>
+
             <ScrollView
-              style={styles.brokerageList}
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.brokerageContent}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.regionChipScroll}
+              contentContainerStyle={styles.regionChipContent}
             >
-              {BROKERAGES.map((b) => (
+              {BROKER_REGIONS.map((r) => (
                 <Pressable
-                  key={b}
+                  key={r}
                   style={[
-                    styles.brokerageItem,
-                    brokerage === b && styles.brokerageItemSelected,
+                    styles.regionChip,
+                    brokerRegion === r && styles.regionChipActive,
                   ]}
                   onPress={() => {
-                    setBrokerage(b);
+                    setBrokerRegion(r);
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                   }}
                 >
                   <Text
                     style={[
-                      styles.brokerageText,
-                      brokerage === b && styles.brokerageTextSelected,
+                      styles.regionChipText,
+                      brokerRegion === r && styles.regionChipTextActive,
                     ]}
                   >
-                    {b}
+                    {r}
                   </Text>
-                  {brokerage === b && (
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            <ScrollView
+              style={styles.brokerageList}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.brokerageContent}
+              keyboardShouldPersistTaps="handled"
+            >
+              {filteredBrokers.map((b) => (
+                <Pressable
+                  key={b.name}
+                  style={[
+                    styles.brokerageItem,
+                    brokerage === b.name && styles.brokerageItemSelected,
+                  ]}
+                  onPress={() => handleSelectBroker(b.name)}
+                >
+                  <View style={styles.brokerInfo}>
+                    <Text
+                      style={[
+                        styles.brokerageText,
+                        brokerage === b.name && styles.brokerageTextSelected,
+                      ]}
+                    >
+                      {b.name}
+                    </Text>
+                    <Text style={styles.brokerRegionLabel}>{b.region}</Text>
+                  </View>
+                  {brokerage === b.name && (
                     <Ionicons name="checkmark-circle" size={22} color={Colors.light.tint} />
                   )}
                 </Pressable>
               ))}
+
+              {!showOtherBroker ? (
+                <Pressable
+                  style={[
+                    styles.brokerageItem,
+                    styles.otherBrokerBtn,
+                    brokerage !== "" && !filteredBrokers.some((b) => b.name === brokerage) && styles.brokerageItemSelected,
+                  ]}
+                  onPress={() => setShowOtherBroker(true)}
+                >
+                  <View style={styles.brokerInfo}>
+                    <Text style={styles.brokerageText}>Other</Text>
+                    <Text style={styles.brokerRegionLabel}>Enter manually</Text>
+                  </View>
+                  <Feather name="edit-2" size={16} color="rgba(255,255,255,0.4)" />
+                </Pressable>
+              ) : (
+                <View style={styles.otherBrokerInput}>
+                  <TextInput
+                    style={styles.otherBrokerField}
+                    value={otherBrokerName}
+                    onChangeText={setOtherBrokerName}
+                    placeholder="Type brokerage name..."
+                    placeholderTextColor="rgba(255,255,255,0.3)"
+                    autoFocus
+                    onSubmitEditing={() => {
+                      if (otherBrokerName.trim()) {
+                        handleSelectBroker(otherBrokerName.trim());
+                      }
+                    }}
+                  />
+                  <Pressable
+                    style={styles.otherBrokerConfirm}
+                    onPress={() => {
+                      if (otherBrokerName.trim()) {
+                        handleSelectBroker(otherBrokerName.trim());
+                      }
+                    }}
+                  >
+                    <Ionicons name="checkmark" size={20} color={Colors.light.white} />
+                  </Pressable>
+                </View>
+              )}
             </ScrollView>
           </View>
         );
@@ -216,30 +381,59 @@ export default function OnboardingScreen() {
             <Text style={styles.stepDesc}>
               Set your ideal capital allocation across asset classes. Must total 100%.
             </Text>
-            <View style={[styles.totalBadge, allocTotal === 100 ? styles.totalOk : styles.totalBad]}>
-              <Text style={[styles.totalText, allocTotal === 100 ? styles.totalTextOk : styles.totalTextBad]}>
-                Total: {allocTotal}%
-              </Text>
+            <View style={styles.allocHeaderRow}>
+              <View style={[styles.totalBadge, allocTotal === 100 ? styles.totalOk : styles.totalBad]}>
+                <Text style={[styles.totalText, allocTotal === 100 ? styles.totalTextOk : styles.totalTextBad]}>
+                  Total: {allocTotal}%
+                </Text>
+              </View>
+              <Pressable
+                style={styles.addAssetBtn}
+                onPress={() => {
+                  setShowAddAssetModal(true);
+                  setAssetSearchQuery("");
+                  setShowCustomAsset(false);
+                }}
+              >
+                <Feather name="plus" size={16} color={Colors.light.tint} />
+                <Text style={styles.addAssetBtnText}>Add Class</Text>
+              </Pressable>
             </View>
             <ScrollView showsVerticalScrollIndicator={false} style={styles.allocList} keyboardShouldPersistTaps="handled">
-              {(Object.keys(alloc) as Array<keyof AssetAllocation>).map((key) => (
-                <View key={key} style={styles.allocRow}>
-                  <View style={styles.allocLabel}>
-                    <View style={[styles.allocDot, { backgroundColor: ASSET_CLASS_COLORS[key] }]} />
-                    <Text style={styles.allocLabelText}>{ASSET_CLASS_LABELS[key]}</Text>
+              {assetClasses.map((ac) => {
+                const key = ac.key;
+                return (
+                  <View key={key} style={styles.allocRow}>
+                    <View style={styles.allocLabel}>
+                      <View style={[styles.allocDot, { backgroundColor: assetColors[key] || "#6B7785" }]} />
+                      <View style={styles.allocLabelContent}>
+                        <Text style={styles.allocLabelText}>{assetLabels[key] || key}</Text>
+                        {ac.description ? (
+                          <Text style={styles.allocDesc}>{ac.description}</Text>
+                        ) : null}
+                      </View>
+                    </View>
+                    <View style={styles.allocInputWrap}>
+                      <TextInput
+                        style={styles.allocInput}
+                        value={(alloc[key] ?? 0).toString()}
+                        onChangeText={(v) => updateAlloc(key, v)}
+                        keyboardType="numeric"
+                        maxLength={3}
+                      />
+                      <Text style={styles.allocPercent}>%</Text>
+                      {assetClasses.length > 1 && (
+                        <Pressable
+                          style={styles.removeAssetBtn}
+                          onPress={() => handleRemoveAssetClass(key)}
+                        >
+                          <Feather name="x" size={14} color="rgba(255,255,255,0.3)" />
+                        </Pressable>
+                      )}
+                    </View>
                   </View>
-                  <View style={styles.allocInputWrap}>
-                    <TextInput
-                      style={styles.allocInput}
-                      value={alloc[key].toString()}
-                      onChangeText={(v) => updateAlloc(key, v)}
-                      keyboardType="numeric"
-                      maxLength={3}
-                    />
-                    <Text style={styles.allocPercent}>%</Text>
-                  </View>
-                </View>
-              ))}
+                );
+              })}
             </ScrollView>
           </View>
         );
@@ -349,6 +543,117 @@ export default function OnboardingScreen() {
                 </Pressable>
               ))}
             </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={showAddAssetModal} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Add Asset Class</Text>
+              <Pressable onPress={() => { setShowAddAssetModal(false); setShowCustomAsset(false); }}>
+                <Feather name="x" size={24} color={Colors.light.text} />
+              </Pressable>
+            </View>
+
+            {!showCustomAsset ? (
+              <>
+                <View style={styles.modalSearchWrap}>
+                  <Feather name="search" size={16} color={Colors.light.gray300} />
+                  <TextInput
+                    style={styles.modalSearchInput}
+                    value={assetSearchQuery}
+                    onChangeText={setAssetSearchQuery}
+                    placeholder="Search asset classes..."
+                    placeholderTextColor={Colors.light.gray300}
+                  />
+                  {assetSearchQuery.length > 0 && (
+                    <Pressable onPress={() => setAssetSearchQuery("")}>
+                      <Feather name="x" size={16} color={Colors.light.gray300} />
+                    </Pressable>
+                  )}
+                </View>
+
+                <ScrollView showsVerticalScrollIndicator={false} style={styles.assetSearchList}>
+                  {assetSearchResults.map((ac) => (
+                    <Pressable
+                      key={ac.key}
+                      style={styles.assetSearchItem}
+                      onPress={() => handleAddAssetClass(ac)}
+                    >
+                      <View style={[styles.allocDot, { backgroundColor: ac.color }]} />
+                      <View style={styles.assetSearchInfo}>
+                        <Text style={styles.assetSearchName}>{ac.label}</Text>
+                        {ac.description ? (
+                          <Text style={styles.assetSearchDesc}>{ac.description}</Text>
+                        ) : null}
+                      </View>
+                      <Feather name="plus-circle" size={20} color={Colors.light.tint} />
+                    </Pressable>
+                  ))}
+                  {assetSearchResults.length === 0 && assetSearchQuery.length > 0 && (
+                    <Text style={styles.noResultsText}>No matching asset classes found</Text>
+                  )}
+                </ScrollView>
+
+                <Pressable
+                  style={styles.createCustomBtn}
+                  onPress={() => setShowCustomAsset(true)}
+                >
+                  <Feather name="edit-3" size={16} color={Colors.light.tint} />
+                  <Text style={styles.createCustomBtnText}>Create Custom Asset Class</Text>
+                </Pressable>
+              </>
+            ) : (
+              <View style={styles.customAssetForm}>
+                <Text style={styles.customFormLabel}>Name</Text>
+                <TextInput
+                  style={styles.customFormInput}
+                  value={customAssetName}
+                  onChangeText={setCustomAssetName}
+                  placeholder="e.g. NFTs, Wine Collection"
+                  placeholderTextColor={Colors.light.gray300}
+                  autoFocus
+                />
+
+                <Text style={styles.customFormLabel}>Color</Text>
+                <View style={styles.colorPalette}>
+                  {CUSTOM_COLOR_PALETTE.map((color) => (
+                    <Pressable
+                      key={color}
+                      style={[
+                        styles.colorSwatch,
+                        { backgroundColor: color },
+                        customAssetColor === color && styles.colorSwatchSelected,
+                      ]}
+                      onPress={() => setCustomAssetColor(color)}
+                    >
+                      {customAssetColor === color && (
+                        <Ionicons name="checkmark" size={14} color={Colors.light.white} />
+                      )}
+                    </Pressable>
+                  ))}
+                </View>
+
+                <View style={styles.customFormActions}>
+                  <Pressable
+                    style={styles.customCancelBtn}
+                    onPress={() => setShowCustomAsset(false)}
+                  >
+                    <Text style={styles.customCancelText}>Back</Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.customCreateBtn, !customAssetName.trim() && styles.nextBtnDisabled]}
+                    onPress={handleCreateCustomAsset}
+                    disabled={!customAssetName.trim()}
+                  >
+                    <Text style={styles.customCreateText}>Add</Text>
+                    <Feather name="plus" size={16} color={Colors.light.white} />
+                  </Pressable>
+                </View>
+              </View>
+            )}
           </View>
         </View>
       </Modal>
@@ -514,12 +819,56 @@ const styles = StyleSheet.create({
     color: Colors.light.tint,
     fontFamily: "DMSans_600SemiBold",
   },
+  searchInputWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "rgba(255,255,255,0.08)",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    marginBottom: 12,
+  },
+  searchInput: {
+    flex: 1,
+    height: 44,
+    fontSize: 15,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.white,
+  },
+  regionChipScroll: {
+    maxHeight: 40,
+    marginBottom: 12,
+  },
+  regionChipContent: {
+    gap: 8,
+    paddingRight: 8,
+  },
+  regionChip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.06)",
+  },
+  regionChipActive: {
+    backgroundColor: "rgba(0, 201, 167, 0.2)",
+    borderWidth: 1,
+    borderColor: Colors.light.tint,
+  },
+  regionChipText: {
+    fontSize: 12,
+    fontFamily: "DMSans_500Medium",
+    color: "rgba(255,255,255,0.5)",
+  },
+  regionChipTextActive: {
+    color: Colors.light.tint,
+    fontFamily: "DMSans_600SemiBold",
+  },
   brokerageList: {
     flex: 1,
-    maxHeight: 400,
   },
   brokerageContent: {
     gap: 8,
+    paddingBottom: 16,
   },
   brokerageItem: {
     flexDirection: "row",
@@ -535,6 +884,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Colors.light.tint,
   },
+  brokerInfo: {
+    flex: 1,
+  },
   brokerageText: {
     fontSize: 15,
     fontFamily: "DMSans_500Medium",
@@ -544,12 +896,51 @@ const styles = StyleSheet.create({
     color: Colors.light.white,
     fontFamily: "DMSans_600SemiBold",
   },
+  brokerRegionLabel: {
+    fontSize: 11,
+    fontFamily: "DMSans_400Regular",
+    color: "rgba(255,255,255,0.35)",
+    marginTop: 2,
+  },
+  otherBrokerBtn: {
+    borderStyle: "dashed" as const,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.15)",
+    backgroundColor: "rgba(255,255,255,0.03)",
+  },
+  otherBrokerInput: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "rgba(255,255,255,0.08)",
+    borderRadius: 12,
+    paddingHorizontal: 14,
+  },
+  otherBrokerField: {
+    flex: 1,
+    height: 48,
+    fontSize: 15,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.white,
+  },
+  otherBrokerConfirm: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: Colors.light.tint,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  allocHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 16,
+  },
   totalBadge: {
-    alignSelf: "flex-start",
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 20,
-    marginBottom: 16,
   },
   totalOk: {
     backgroundColor: "rgba(0, 201, 167, 0.2)",
@@ -566,6 +957,20 @@ const styles = StyleSheet.create({
   },
   totalTextBad: {
     color: Colors.light.danger,
+  },
+  addAssetBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 20,
+    backgroundColor: "rgba(0, 201, 167, 0.12)",
+  },
+  addAssetBtnText: {
+    fontSize: 13,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.tint,
   },
   allocList: {
     flex: 1,
@@ -584,6 +989,9 @@ const styles = StyleSheet.create({
     gap: 10,
     flex: 1,
   },
+  allocLabelContent: {
+    flex: 1,
+  },
   allocDot: {
     width: 10,
     height: 10,
@@ -593,6 +1001,12 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: "DMSans_500Medium",
     color: "rgba(255,255,255,0.85)",
+  },
+  allocDesc: {
+    fontSize: 11,
+    fontFamily: "DMSans_400Regular",
+    color: "rgba(255,255,255,0.35)",
+    marginTop: 2,
   },
   allocInputWrap: {
     flexDirection: "row",
@@ -613,6 +1027,14 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: "DMSans_500Medium",
     color: "rgba(255,255,255,0.5)",
+  },
+  removeAssetBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    marginLeft: 4,
   },
   footer: {
     flexDirection: "row",
@@ -705,5 +1127,140 @@ const styles = StyleSheet.create({
     fontFamily: "DMSans_400Regular",
     color: Colors.light.textSecondary,
     marginTop: 1,
+  },
+  modalSearchWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: Colors.light.inputBg,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    marginBottom: 12,
+  },
+  modalSearchInput: {
+    flex: 1,
+    height: 42,
+    fontSize: 15,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.text,
+  },
+  assetSearchList: {
+    maxHeight: 300,
+  },
+  assetSearchItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.gray100,
+  },
+  assetSearchInfo: {
+    flex: 1,
+  },
+  assetSearchName: {
+    fontSize: 15,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.text,
+  },
+  assetSearchDesc: {
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginTop: 2,
+  },
+  noResultsText: {
+    fontSize: 14,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.gray300,
+    textAlign: "center",
+    paddingVertical: 24,
+  },
+  createCustomBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 14,
+    marginTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.gray100,
+  },
+  createCustomBtnText: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.tint,
+  },
+  customAssetForm: {
+    paddingTop: 4,
+  },
+  customFormLabel: {
+    fontSize: 13,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.textSecondary,
+    textTransform: "uppercase" as const,
+    letterSpacing: 0.8,
+    marginBottom: 8,
+    marginTop: 12,
+  },
+  customFormInput: {
+    height: 48,
+    borderRadius: 10,
+    backgroundColor: Colors.light.inputBg,
+    paddingHorizontal: 14,
+    fontSize: 15,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.text,
+  },
+  colorPalette: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    paddingVertical: 4,
+  },
+  colorSwatch: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  colorSwatchSelected: {
+    borderWidth: 3,
+    borderColor: Colors.light.text,
+  },
+  customFormActions: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 20,
+  },
+  customCancelBtn: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.light.inputBg,
+  },
+  customCancelText: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.textSecondary,
+  },
+  customCreateBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: Colors.light.tint,
+  },
+  customCreateText: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.white,
   },
 });
