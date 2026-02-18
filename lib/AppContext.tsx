@@ -3,17 +3,23 @@ import {
   AppStorage,
   UserProfile,
   AssetAllocation,
+  ActualHoldings,
+  AssetClassDef,
   Ticker,
   DCASchedule,
   SpendingCategory,
-  ActualHoldings,
   InvestmentLogEntry,
   SpendingLogEntry,
   NotificationSettings,
+  BudgetConfig,
+  DEFAULT_ASSET_CLASSES,
   DEFAULT_ALLOCATION,
   DEFAULT_HOLDINGS,
   DEFAULT_SPENDING,
   DEFAULT_NOTIFICATION_SETTINGS,
+  DEFAULT_BUDGET_CONFIG,
+  buildDefaultAllocation,
+  buildDefaultHoldings,
 } from "./storage";
 import * as Crypto from "expo-crypto";
 
@@ -23,6 +29,11 @@ interface AppContextValue {
   setOnboardingDone: (v: boolean) => Promise<void>;
   profile: UserProfile | null;
   setProfile: (p: UserProfile) => Promise<void>;
+  assetClasses: AssetClassDef[];
+  assetLabels: Record<string, string>;
+  assetColors: Record<string, string>;
+  addAssetClass: (def: AssetClassDef) => Promise<void>;
+  removeAssetClass: (key: string) => Promise<void>;
   allocation: AssetAllocation;
   setAllocation: (a: AssetAllocation) => Promise<void>;
   tickers: Ticker[];
@@ -35,6 +46,8 @@ interface AppContextValue {
   removeDCASchedule: (id: string) => Promise<void>;
   spendingBudget: SpendingCategory[];
   setSpendingBudget: (b: SpendingCategory[]) => Promise<void>;
+  budgetConfig: BudgetConfig;
+  setBudgetConfig: (c: BudgetConfig) => Promise<void>;
   actualHoldings: ActualHoldings;
   setActualHoldings: (h: ActualHoldings) => Promise<void>;
   investmentLog: InvestmentLogEntry[];
@@ -53,10 +66,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [onboardingDone, setOnboardingDoneState] = useState(false);
   const [profile, setProfileState] = useState<UserProfile | null>(null);
+  const [assetClasses, setAssetClassesState] = useState<AssetClassDef[]>(DEFAULT_ASSET_CLASSES);
   const [allocation, setAllocationState] = useState<AssetAllocation>(DEFAULT_ALLOCATION);
   const [tickers, setTickersState] = useState<Ticker[]>([]);
   const [dcaSchedules, setDCASchedulesState] = useState<DCASchedule[]>([]);
   const [spendingBudget, setSpendingBudgetState] = useState<SpendingCategory[]>(DEFAULT_SPENDING);
+  const [budgetConfig, setBudgetConfigState] = useState<BudgetConfig>(DEFAULT_BUDGET_CONFIG);
   const [actualHoldings, setActualHoldingsState] = useState<ActualHoldings>(DEFAULT_HOLDINGS);
   const [investmentLog, setInvestmentLogState] = useState<InvestmentLogEntry[]>([]);
   const [spendingLog, setSpendingLogState] = useState<SpendingLogEntry[]>([]);
@@ -64,13 +79,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     (async () => {
-      const [ob, pr, al, ti, ds, sb, ah, il, sl, ns] = await Promise.all([
+      const [ob, pr, ac, al, ti, ds, sb, bc, ah, il, sl, ns] = await Promise.all([
         AppStorage.isOnboardingDone(),
         AppStorage.getProfile(),
+        AppStorage.getAssetClasses(),
         AppStorage.getAllocation(),
         AppStorage.getTickers(),
         AppStorage.getDCASchedules(),
         AppStorage.getSpendingBudget(),
+        AppStorage.getBudgetConfig(),
         AppStorage.getActualHoldings(),
         AppStorage.getInvestmentLog(),
         AppStorage.getSpendingLog(),
@@ -78,25 +95,58 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ]);
       setOnboardingDoneState(ob);
       setProfileState(pr);
-      const mergedAlloc = { ...DEFAULT_ALLOCATION, ...al };
+
+      const classes = ac && ac.length > 0 ? ac : DEFAULT_ASSET_CLASSES;
+      setAssetClassesState(classes);
+
+      const mergedAlloc: AssetAllocation = {};
+      classes.forEach((c) => {
+        mergedAlloc[c.key] = al[c.key] ?? 0;
+      });
       setAllocationState(mergedAlloc);
       if (JSON.stringify(mergedAlloc) !== JSON.stringify(al)) {
         await AppStorage.setAllocation(mergedAlloc);
       }
-      const mergedHoldings = { ...DEFAULT_HOLDINGS, ...ah };
+
+      const mergedHoldings: ActualHoldings = {};
+      classes.forEach((c) => {
+        mergedHoldings[c.key] = ah[c.key] ?? 0;
+      });
       setActualHoldingsState(mergedHoldings);
       if (JSON.stringify(mergedHoldings) !== JSON.stringify(ah)) {
         await AppStorage.setActualHoldings(mergedHoldings);
       }
+
       setTickersState(ti);
       setDCASchedulesState(ds);
-      setSpendingBudgetState(sb);
+
+      const migratedBudget = sb.map((c: any) => ({
+        ...c,
+        type: c.type || "non-discretionary",
+      }));
+      setSpendingBudgetState(migratedBudget);
+
+      const mergedNotif = { ...DEFAULT_NOTIFICATION_SETTINGS, ...ns };
+      setNotificationSettingsState(mergedNotif);
+
+      setBudgetConfigState(bc || DEFAULT_BUDGET_CONFIG);
       setInvestmentLogState(il);
       setSpendingLogState(sl);
-      setNotificationSettingsState(ns);
       setLoading(false);
     })();
   }, []);
+
+  const assetLabels = useMemo(() => {
+    const m: Record<string, string> = {};
+    assetClasses.forEach((c) => { m[c.key] = c.label; });
+    return m;
+  }, [assetClasses]);
+
+  const assetColors = useMemo(() => {
+    const m: Record<string, string> = {};
+    assetClasses.forEach((c) => { m[c.key] = c.color; });
+    return m;
+  }, [assetClasses]);
 
   const setOnboardingDone = useCallback(async (v: boolean) => {
     setOnboardingDoneState(v);
@@ -107,6 +157,32 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setProfileState(p);
     await AppStorage.setProfile(p);
   }, []);
+
+  const addAssetClass = useCallback(async (def: AssetClassDef) => {
+    const updated = [...assetClasses, def];
+    setAssetClassesState(updated);
+    await AppStorage.setAssetClasses(updated);
+    const newAlloc = { ...allocation, [def.key]: 0 };
+    setAllocationState(newAlloc);
+    await AppStorage.setAllocation(newAlloc);
+    const newHold = { ...actualHoldings, [def.key]: 0 };
+    setActualHoldingsState(newHold);
+    await AppStorage.setActualHoldings(newHold);
+  }, [assetClasses, allocation, actualHoldings]);
+
+  const removeAssetClass = useCallback(async (key: string) => {
+    const updated = assetClasses.filter((c) => c.key !== key);
+    setAssetClassesState(updated);
+    await AppStorage.setAssetClasses(updated);
+    const newAlloc = { ...allocation };
+    delete newAlloc[key];
+    setAllocationState(newAlloc);
+    await AppStorage.setAllocation(newAlloc);
+    const newHold = { ...actualHoldings };
+    delete newHold[key];
+    setActualHoldingsState(newHold);
+    await AppStorage.setActualHoldings(newHold);
+  }, [assetClasses, allocation, actualHoldings]);
 
   const setAllocation = useCallback(async (a: AssetAllocation) => {
     setAllocationState(a);
@@ -168,6 +244,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await AppStorage.setSpendingBudget(b);
   }, []);
 
+  const setBudgetConfig = useCallback(async (c: BudgetConfig) => {
+    setBudgetConfigState(c);
+    await AppStorage.setBudgetConfig(c);
+  }, []);
+
   const setActualHoldings = useCallback(async (h: ActualHoldings) => {
     setActualHoldingsState(h);
     await AppStorage.setActualHoldings(h);
@@ -209,6 +290,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setOnboardingDone,
       profile,
       setProfile,
+      assetClasses,
+      assetLabels,
+      assetColors,
+      addAssetClass,
+      removeAssetClass,
       allocation,
       setAllocation,
       tickers,
@@ -221,6 +307,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       removeDCASchedule,
       spendingBudget,
       setSpendingBudget,
+      budgetConfig,
+      setBudgetConfig,
       actualHoldings,
       setActualHoldings,
       investmentLog,
@@ -234,12 +322,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }),
     [
       loading, onboardingDone, setOnboardingDone, profile, setProfile,
+      assetClasses, assetLabels, assetColors, addAssetClass, removeAssetClass,
       allocation, setAllocation, tickers, addTicker, removeTicker,
       updateTickerAllocations, dcaSchedules, addDCASchedule, updateDCASchedule,
-      removeDCASchedule, spendingBudget, setSpendingBudget, actualHoldings,
-      setActualHoldings, investmentLog, addInvestmentLog, updateInvestmentLog,
-      spendingLog, addSpendingLog, totalHoldings, notificationSettings,
-      setNotificationSettings,
+      removeDCASchedule, spendingBudget, setSpendingBudget, budgetConfig,
+      setBudgetConfig, actualHoldings, setActualHoldings, investmentLog,
+      addInvestmentLog, updateInvestmentLog, spendingLog, addSpendingLog,
+      totalHoldings, notificationSettings, setNotificationSettings,
     ]
   );
 
