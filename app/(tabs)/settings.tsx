@@ -33,13 +33,8 @@ import {
   REBALANCE_THRESHOLD_OPTIONS,
   BUDGET_ALERT_OPTIONS,
   DEFAULT_ASSET_CLASSES,
+  INCOME_FREQUENCY_OPTIONS,
 } from "@/lib/storage";
-
-const FREQ_OPTIONS: { label: string; short: string; value: IncomeFrequency }[] = [
-  { label: "Weekly", short: "/wk", value: "weekly" },
-  { label: "Bi-weekly", short: "/2wk", value: "biweekly" },
-  { label: "Monthly", short: "/mo", value: "monthly" },
-];
 
 const DEFAULT_KEYS = DEFAULT_ASSET_CLASSES.map((c) => c.key);
 
@@ -77,7 +72,7 @@ export default function SettingsScreen() {
   const [customRebalanceValue, setCustomRebalanceValue] = useState("");
 
   const [editIncome, setEditIncome] = useState(profile?.afterTaxIncome?.toString() || "");
-  const [editBrokerage, setEditBrokerage] = useState(profile?.brokerage || "");
+  const [editBrokerages, setEditBrokerages] = useState<string[]>(profile?.brokerages || []);
   const [editCurrency, setEditCurrency] = useState(profile?.currency || "$");
   const [editFrequency, setEditFrequency] = useState<IncomeFrequency>(profile?.incomeFrequency || "monthly");
   const [editAlloc, setEditAlloc] = useState<AssetAllocation>({ ...allocation });
@@ -90,7 +85,7 @@ export default function SettingsScreen() {
   const curr = profile?.currency || "$";
   const allocTotal = Object.values(editAlloc).reduce((s, v) => s + v, 0);
 
-  const freqShort = FREQ_OPTIONS.find(f => f.value === (profile?.incomeFrequency || "monthly"))?.short || "/mo";
+  const freqShort = INCOME_FREQUENCY_OPTIONS.find(f => f.value === (profile?.incomeFrequency || "monthly"))?.short || "/mo";
 
   const filteredBrokers = useMemo(
     () => searchBrokers(brokerSearch, brokerRegion),
@@ -111,7 +106,7 @@ export default function SettingsScreen() {
     await setProfile({
       afterTaxIncome: parseFloat(editIncome) || 0,
       incomeFrequency: editFrequency,
-      brokerage: editBrokerage,
+      brokerages: editBrokerages,
       currency: editCurrency,
     });
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -193,7 +188,7 @@ export default function SettingsScreen() {
           style={styles.card}
           onPress={() => {
             setEditIncome(profile?.afterTaxIncome?.toString() || "");
-            setEditBrokerage(profile?.brokerage || "");
+            setEditBrokerages(profile?.brokerages || []);
             setEditCurrency(profile?.currency || "$");
             setEditFrequency(profile?.incomeFrequency || "monthly");
             setBrokerSearch("");
@@ -209,7 +204,7 @@ export default function SettingsScreen() {
               <Text style={styles.cardLabel}>Profile</Text>
               <Text style={styles.cardDesc}>
                 {curr}{(profile?.afterTaxIncome || 0).toLocaleString()}{freqShort}
-                {profile?.brokerage ? ` via ${profile.brokerage}` : ""}
+                {profile?.brokerages?.length ? ` via ${profile.brokerages.join(", ")}` : ""}
               </Text>
             </View>
             <Feather name="chevron-right" size={18} color={Colors.light.gray300} />
@@ -382,7 +377,7 @@ export default function SettingsScreen() {
 
               <Text style={styles.fieldLabel}>Pay Frequency</Text>
               <View style={styles.freqRow}>
-                {FREQ_OPTIONS.map((opt) => (
+                {INCOME_FREQUENCY_OPTIONS.map((opt) => (
                   <Pressable
                     key={opt.value}
                     style={[styles.freqChip, editFrequency === opt.value && styles.freqChipActive]}
@@ -395,21 +390,30 @@ export default function SettingsScreen() {
                 ))}
               </View>
 
-              <Text style={styles.fieldLabel}>Brokerage</Text>
+              <Text style={styles.fieldLabel}>Brokerages</Text>
+              {editBrokerages.length > 0 && (
+                <View style={styles.selectedBrokerChips}>
+                  {editBrokerages.map((b) => (
+                    <View key={b} style={styles.selectedBrokerChip}>
+                      <Text style={styles.selectedBrokerChipText}>{b}</Text>
+                      <Pressable onPress={() => setEditBrokerages(prev => prev.filter(x => x !== b))}>
+                        <Feather name="x" size={14} color={Colors.light.tint} />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              )}
               <View style={styles.brokerSearchRow}>
                 <Feather name="search" size={16} color={Colors.light.gray300} />
                 <TextInput
                   style={styles.brokerSearchInput}
                   value={brokerSearch}
-                  onChangeText={(v) => {
-                    setBrokerSearch(v);
-                    setEditBrokerage(v);
-                  }}
+                  onChangeText={setBrokerSearch}
                   placeholder="Search or type broker name..."
                   placeholderTextColor={Colors.light.gray300}
                 />
                 {brokerSearch.length > 0 && (
-                  <Pressable onPress={() => { setBrokerSearch(""); }}>
+                  <Pressable onPress={() => setBrokerSearch("")}>
                     <Feather name="x" size={16} color={Colors.light.gray300} />
                   </Pressable>
                 )}
@@ -426,33 +430,46 @@ export default function SettingsScreen() {
                 ))}
               </ScrollView>
               <View style={styles.brokerList}>
-                {filteredBrokers.slice(0, 20).map((b) => (
+                {filteredBrokers.slice(0, 20).map((b) => {
+                  const isSelected = editBrokerages.includes(b.name);
+                  return (
+                    <Pressable
+                      key={b.name}
+                      style={[styles.brokerOption, isSelected && styles.brokerOptionActive]}
+                      onPress={() => {
+                        if (isSelected) {
+                          setEditBrokerages(prev => prev.filter(x => x !== b.name));
+                        } else {
+                          setEditBrokerages(prev => [...prev, b.name]);
+                        }
+                        setBrokerSearch("");
+                      }}
+                    >
+                      <View>
+                        <Text style={[styles.brokerText, isSelected && styles.brokerTextActive]}>
+                          {b.name}
+                        </Text>
+                        <Text style={styles.brokerRegionText}>{b.region}</Text>
+                      </View>
+                      {isSelected && (
+                        <Ionicons name="checkmark" size={18} color={Colors.light.tint} />
+                      )}
+                    </Pressable>
+                  );
+                })}
+                {filteredBrokers.length === 0 && brokerSearch.length > 0 && (
                   <Pressable
-                    key={b.name}
-                    style={[styles.brokerOption, editBrokerage === b.name && styles.brokerOptionActive]}
+                    style={styles.customBrokerOption}
                     onPress={() => {
-                      setEditBrokerage(b.name);
-                      setBrokerSearch(b.name);
+                      setEditBrokerages(prev => [...prev, brokerSearch.trim()]);
+                      setBrokerSearch("");
                     }}
                   >
-                    <View>
-                      <Text style={[styles.brokerText, editBrokerage === b.name && styles.brokerTextActive]}>
-                        {b.name}
-                      </Text>
-                      <Text style={styles.brokerRegionText}>{b.region}</Text>
-                    </View>
-                    {editBrokerage === b.name && (
-                      <Ionicons name="checkmark" size={18} color={Colors.light.tint} />
-                    )}
-                  </Pressable>
-                ))}
-                {filteredBrokers.length === 0 && brokerSearch.length > 0 && (
-                  <View style={styles.customBrokerHint}>
-                    <Feather name="edit-3" size={14} color={Colors.light.textSecondary} />
-                    <Text style={styles.customBrokerText}>
-                      Using "{brokerSearch}" as custom broker
+                    <Feather name="plus-circle" size={16} color={Colors.light.tint} />
+                    <Text style={styles.customBrokerAddText}>
+                      Add "{brokerSearch}" as custom broker
                     </Text>
-                  </View>
+                  </Pressable>
                 )}
               </View>
 
@@ -1207,11 +1224,12 @@ const styles = StyleSheet.create({
   freqRow: {
     flexDirection: "row",
     gap: 8,
+    flexWrap: "wrap",
   },
   freqChip: {
-    flex: 1,
     alignItems: "center",
     paddingVertical: 10,
+    paddingHorizontal: 14,
     borderRadius: 10,
     backgroundColor: Colors.light.inputBg,
   },
@@ -1308,18 +1326,39 @@ const styles = StyleSheet.create({
     color: Colors.light.gray300,
     marginTop: 1,
   },
-  customBrokerHint: {
+  selectedBrokerChips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginBottom: 8,
+  },
+  selectedBrokerChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: Colors.light.emeraldMuted,
+    borderWidth: 1,
+    borderColor: Colors.light.tint,
+  },
+  selectedBrokerChipText: {
+    fontSize: 12,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.tintDark,
+  },
+  customBrokerOption: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    paddingVertical: 14,
-    paddingHorizontal: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
   },
-  customBrokerText: {
-    fontSize: 13,
-    fontFamily: "DMSans_400Regular",
-    color: Colors.light.textSecondary,
-    fontStyle: "italic" as const,
+  customBrokerAddText: {
+    fontSize: 14,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.tint,
   },
   allocHeaderRow: {
     flexDirection: "row",

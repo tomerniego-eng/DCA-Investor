@@ -42,6 +42,7 @@ export default function InvestScreen() {
     investmentLog,
     addInvestmentLog,
     updateInvestmentLog,
+    removeInvestmentLog,
   } = useApp();
 
   const [showAddTicker, setShowAddTicker] = useState(false);
@@ -182,7 +183,14 @@ export default function InvestScreen() {
                     <Pressable
                       onPress={() => {
                         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                        removeTicker(ticker.id);
+                        Alert.alert(
+                          "Remove Ticker",
+                          `Remove ${ticker.symbol} from your portfolio?`,
+                          [
+                            { text: "Cancel", style: "cancel" },
+                            { text: "Remove", style: "destructive", onPress: () => removeTicker(ticker.id) },
+                          ]
+                        );
                       }}
                     >
                       <Feather name="x" size={18} color={Colors.light.danger} />
@@ -246,12 +254,19 @@ export default function InvestScreen() {
                     onPress={() => handleLogInvestment(schedule.id)}
                   >
                     <Ionicons name="checkmark-circle" size={16} color={Colors.light.tint} />
-                    <Text style={styles.logBtnText}>Log Investment</Text>
+                    <Text style={styles.logBtnText}>Log to Activity</Text>
                   </Pressable>
                   <Pressable
                     onPress={() => {
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                      removeDCASchedule(schedule.id);
+                      Alert.alert(
+                        "Delete Schedule",
+                        `Delete this ${curr}${schedule.amount.toLocaleString()} ${FREQ_OPTIONS.find(f => f.value === schedule.frequency)?.label || ""} schedule?`,
+                        [
+                          { text: "Cancel", style: "cancel" },
+                          { text: "Delete", style: "destructive", onPress: () => removeDCASchedule(schedule.id) },
+                        ]
+                      );
                     }}
                   >
                     <Feather name="trash-2" size={16} color={Colors.light.danger} />
@@ -288,6 +303,21 @@ export default function InvestScreen() {
                     <Text key={i} style={styles.logTickerText}>{t.symbol}</Text>
                   ))}
                 </View>
+                <Pressable
+                  onPress={() => {
+                    Alert.alert(
+                      "Delete Entry",
+                      "Remove this investment record?",
+                      [
+                        { text: "Cancel", style: "cancel" },
+                        { text: "Delete", style: "destructive", onPress: () => removeInvestmentLog(entry.id) },
+                      ]
+                    );
+                  }}
+                  style={styles.logDeleteBtn}
+                >
+                  <Feather name="trash-2" size={14} color={Colors.light.danger} />
+                </Pressable>
                 {entry.status === "pending" && (
                   <View style={styles.logActions}>
                     <Pressable
@@ -1047,6 +1077,10 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 4,
     overflow: "hidden" as const,
+  },
+  logDeleteBtn: {
+    padding: 4,
+    marginLeft: 8,
   },
   browseHint: {
     fontSize: 12,

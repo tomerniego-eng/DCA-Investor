@@ -53,6 +53,7 @@ interface AppContextValue {
   investmentLog: InvestmentLogEntry[];
   addInvestmentLog: (entry: Omit<InvestmentLogEntry, "id">) => Promise<void>;
   updateInvestmentLog: (id: string, updates: Partial<InvestmentLogEntry>) => Promise<void>;
+  removeInvestmentLog: (id: string) => Promise<void>;
   spendingLog: SpendingLogEntry[];
   addSpendingLog: (entry: Omit<SpendingLogEntry, "id">) => Promise<void>;
   totalHoldings: number;
@@ -94,7 +95,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
         AppStorage.getNotificationSettings(),
       ]);
       setOnboardingDoneState(ob);
-      setProfileState(pr);
+      if (pr) {
+        const migrated = { ...pr };
+        if ((migrated as any).brokerage && !migrated.brokerages) {
+          migrated.brokerages = [(migrated as any).brokerage];
+          delete (migrated as any).brokerage;
+          await AppStorage.setProfile(migrated);
+        }
+        if (!migrated.brokerages) {
+          migrated.brokerages = [];
+        }
+        setProfileState(migrated);
+      } else {
+        setProfileState(pr);
+      }
 
       const classes = ac && ac.length > 0 ? ac : DEFAULT_ASSET_CLASSES;
       setAssetClassesState(classes);
@@ -267,6 +281,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await AppStorage.setInvestmentLog(updated);
   }, [investmentLog]);
 
+  const removeInvestmentLog = useCallback(async (id: string) => {
+    const updated = investmentLog.filter((e) => e.id !== id);
+    setInvestmentLogState(updated);
+    await AppStorage.setInvestmentLog(updated);
+  }, [investmentLog]);
+
   const addSpendingLog = useCallback(async (entry: Omit<SpendingLogEntry, "id">) => {
     const newEntry: SpendingLogEntry = { ...entry, id: Crypto.randomUUID() };
     const updated = [newEntry, ...spendingLog];
@@ -314,6 +334,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       investmentLog,
       addInvestmentLog,
       updateInvestmentLog,
+      removeInvestmentLog,
       spendingLog,
       addSpendingLog,
       totalHoldings,
@@ -327,7 +348,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateTickerAllocations, dcaSchedules, addDCASchedule, updateDCASchedule,
       removeDCASchedule, spendingBudget, setSpendingBudget, budgetConfig,
       setBudgetConfig, actualHoldings, setActualHoldings, investmentLog,
-      addInvestmentLog, updateInvestmentLog, spendingLog, addSpendingLog,
+      addInvestmentLog, updateInvestmentLog, removeInvestmentLog, spendingLog, addSpendingLog,
       totalHoldings, notificationSettings, setNotificationSettings,
     ]
   );

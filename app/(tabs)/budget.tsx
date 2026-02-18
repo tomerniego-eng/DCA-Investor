@@ -16,7 +16,7 @@ import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
 import { useApp } from "@/lib/AppContext";
 import { RingChart } from "@/components/RingChart";
-import { SPENDING_COLORS, SpendingCategory, BudgetConfig } from "@/lib/storage";
+import { SPENDING_COLORS, SpendingCategory, BudgetConfig, DEFAULT_SPENDING_DATABASE, searchSpendingCategories, INCOME_FREQUENCY_OPTIONS } from "@/lib/storage";
 import * as Crypto from "expo-crypto";
 
 export default function BudgetScreen() {
@@ -39,6 +39,8 @@ export default function BudgetScreen() {
   const [editBudget, setEditBudget] = useState<SpendingCategory[]>([]);
   const [newCatName, setNewCatName] = useState("");
   const [newCatType, setNewCatType] = useState<"discretionary" | "non-discretionary">("discretionary");
+  const [showDefaultCats, setShowDefaultCats] = useState(false);
+  const [defaultCatSearch, setDefaultCatSearch] = useState("");
   const [showConfigModal, setShowConfigModal] = useState(false);
   const [configMode, setConfigMode] = useState<"percentage" | "fixed">(budgetConfig.expenditureMode);
   const [configValue, setConfigValue] = useState(budgetConfig.expenditureValue.toString());
@@ -46,9 +48,7 @@ export default function BudgetScreen() {
 
   const curr = profile?.currency || "$";
   const income = profile?.afterTaxIncome || 0;
-  const freqLabel = profile?.incomeFrequency === "weekly" ? "/ week"
-    : profile?.incomeFrequency === "biweekly" ? "/ 2 weeks"
-    : "/ month";
+  const freqLabel = INCOME_FREQUENCY_OPTIONS.find(f => f.value === profile?.incomeFrequency)?.short || "/ mo";
 
   const expenditure = useMemo(() => {
     if (budgetConfig.expenditureMode === "percentage") {
@@ -162,6 +162,11 @@ export default function BudgetScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setShowConfigModal(false);
   };
+
+  const availableDefaults = useMemo(() => {
+    const existingIds = editBudget.map(c => c.id);
+    return searchSpendingCategories(defaultCatSearch, existingIds);
+  }, [editBudget, defaultCatSearch]);
 
   const editTotal = editBudget.reduce((s, c) => s + c.percentage, 0);
 
@@ -509,7 +514,7 @@ export default function BudgetScreen() {
                 Total: {editTotal}%{editTotal < 100 ? ` (${100 - editTotal}% unallocated)` : ""}
               </Text>
             </View>
-            <ScrollView showsVerticalScrollIndicator={false}>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               {editBudget.map((cat, i) => (
                 <View key={cat.id} style={styles.editRow}>
                   <Pressable
@@ -563,39 +568,100 @@ export default function BudgetScreen() {
                   </View>
                 </View>
               ))}
-              <View style={styles.addCatSection}>
-                <TextInput
-                  style={styles.addCatInput}
-                  value={newCatName}
-                  onChangeText={setNewCatName}
-                  placeholder="New category name"
-                  placeholderTextColor={Colors.light.gray300}
-                />
-                <Pressable
-                  style={[styles.newCatTypeToggle, newCatType === "discretionary" ? styles.typeToggleDisc : styles.typeToggleNonDisc]}
-                  onPress={() => setNewCatType(newCatType === "discretionary" ? "non-discretionary" : "discretionary")}
-                >
-                  <Text style={[styles.typeToggleText, newCatType === "discretionary" ? styles.typeToggleTextDisc : styles.typeToggleTextNonDisc]}>
-                    {newCatType === "discretionary" ? "D" : "ND"}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.addCatBtn, !newCatName.trim() && styles.saveBtnDisabled]}
-                  onPress={() => {
-                    if (!newCatName.trim()) return;
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    setEditBudget([
-                      ...editBudget,
-                      { id: Crypto.randomUUID(), name: newCatName.trim(), percentage: 0, type: newCatType },
-                    ]);
-                    setNewCatName("");
-                  }}
-                  disabled={!newCatName.trim()}
-                >
-                  <Ionicons name="add" size={18} color={Colors.light.white} />
-                  <Text style={styles.addCatBtnText}>Add</Text>
-                </Pressable>
-              </View>
+              {showDefaultCats ? (
+                <View style={styles.defaultCatSection}>
+                  <View style={styles.defaultCatHeader}>
+                    <Pressable onPress={() => { setShowDefaultCats(false); setDefaultCatSearch(""); }}>
+                      <Ionicons name="arrow-back" size={20} color={Colors.light.text} />
+                    </Pressable>
+                    <Text style={styles.defaultCatTitle}>Add from Defaults</Text>
+                  </View>
+                  <View style={styles.defaultCatSearchRow}>
+                    <Feather name="search" size={14} color={Colors.light.gray300} />
+                    <TextInput
+                      style={styles.defaultCatSearchInput}
+                      value={defaultCatSearch}
+                      onChangeText={setDefaultCatSearch}
+                      placeholder="Search categories..."
+                      placeholderTextColor={Colors.light.gray300}
+                      autoFocus
+                    />
+                    {defaultCatSearch.length > 0 && (
+                      <Pressable onPress={() => setDefaultCatSearch("")}>
+                        <Feather name="x" size={14} color={Colors.light.gray300} />
+                      </Pressable>
+                    )}
+                  </View>
+                  {availableDefaults.map((def) => (
+                    <Pressable
+                      key={def.id}
+                      style={styles.defaultCatItem}
+                      onPress={() => {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        setEditBudget(prev => [...prev, { id: def.id, name: def.name, percentage: 0, type: def.type }]);
+                        setDefaultCatSearch("");
+                      }}
+                    >
+                      <View style={styles.defaultCatInfo}>
+                        <View style={[styles.budgetDot, { backgroundColor: def.color }]} />
+                        <Text style={styles.defaultCatName}>{def.name}</Text>
+                        <View style={[styles.typeBadge, def.type === "discretionary" ? styles.typeBadgeDisc : styles.typeBadgeNonDisc]}>
+                          <Text style={[styles.typeBadgeText, def.type === "discretionary" ? styles.typeBadgeTextDisc : styles.typeBadgeTextNonDisc]}>
+                            {def.type === "discretionary" ? "D" : "ND"}
+                          </Text>
+                        </View>
+                      </View>
+                      <Feather name="plus-circle" size={18} color={Colors.light.tint} />
+                    </Pressable>
+                  ))}
+                  {availableDefaults.length === 0 && (
+                    <Text style={styles.noCatsText}>No more defaults available</Text>
+                  )}
+                </View>
+              ) : (
+                <View style={styles.addCatSection}>
+                  <Pressable
+                    style={styles.browseDefaultsBtn}
+                    onPress={() => setShowDefaultCats(true)}
+                  >
+                    <Ionicons name="list" size={16} color={Colors.light.tint} />
+                    <Text style={styles.browseDefaultsBtnText}>Browse Defaults</Text>
+                  </Pressable>
+                  <View style={styles.addCatRow}>
+                    <TextInput
+                      style={styles.addCatInput}
+                      value={newCatName}
+                      onChangeText={setNewCatName}
+                      placeholder="Custom category name"
+                      placeholderTextColor={Colors.light.gray300}
+                    />
+                    <Pressable
+                      style={[styles.newCatTypeToggle, newCatType === "discretionary" ? styles.typeToggleDisc : styles.typeToggleNonDisc]}
+                      onPress={() => setNewCatType(newCatType === "discretionary" ? "non-discretionary" : "discretionary")}
+                    >
+                      <Text style={[styles.typeToggleText, newCatType === "discretionary" ? styles.typeToggleTextDisc : styles.typeToggleTextNonDisc]}>
+                        {newCatType === "discretionary" ? "D" : "ND"}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      style={[styles.addCatBtn, !newCatName.trim() && styles.saveBtnDisabled]}
+                      onPress={() => {
+                        if (!newCatName.trim()) return;
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        setEditBudget([
+                          ...editBudget,
+                          { id: Crypto.randomUUID(), name: newCatName.trim(), percentage: 0, type: newCatType },
+                        ]);
+                        setNewCatName("");
+                      }}
+                      disabled={!newCatName.trim()}
+                    >
+                      <Ionicons name="add" size={18} color={Colors.light.white} />
+                      <Text style={styles.addCatBtnText}>Add</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              )}
             </ScrollView>
             <Pressable
               style={[styles.saveBtn, editTotal > 100 && styles.saveBtnDisabled]}
@@ -1157,9 +1223,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   addCatSection: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
     paddingVertical: 14,
     marginTop: 4,
   },
@@ -1186,5 +1249,86 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: "DMSans_600SemiBold",
     color: Colors.light.white,
+  },
+  defaultCatSection: {
+    marginTop: 8,
+    marginBottom: 12,
+  },
+  defaultCatHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 12,
+  },
+  defaultCatTitle: {
+    fontSize: 16,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  defaultCatSearchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: Colors.light.inputBg,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 8,
+  },
+  defaultCatSearchInput: {
+    flex: 1,
+    fontSize: 14,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.text,
+  },
+  defaultCatItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.gray100,
+  },
+  defaultCatInfo: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flex: 1,
+  },
+  defaultCatName: {
+    fontSize: 14,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.text,
+  },
+  noCatsText: {
+    fontSize: 13,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    textAlign: "center" as const,
+    paddingVertical: 20,
+  },
+  browseDefaultsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: Colors.light.tint,
+    borderStyle: "dashed" as const,
+    marginBottom: 10,
+    justifyContent: "center",
+  },
+  browseDefaultsBtnText: {
+    fontSize: 13,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.tint,
+  },
+  addCatRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
   },
 });

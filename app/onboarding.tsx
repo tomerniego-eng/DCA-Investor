@@ -22,6 +22,7 @@ import {
   AssetAllocation,
   CURRENCIES,
   IncomeFrequency,
+  INCOME_FREQUENCY_OPTIONS,
   searchBrokers,
   BROKER_REGIONS,
   BrokerDef,
@@ -31,12 +32,6 @@ import {
 } from "@/lib/storage";
 
 type Step = "welcome" | "income" | "brokerage" | "allocation" | "done";
-
-const FREQ_OPTIONS: { label: string; value: IncomeFrequency }[] = [
-  { label: "Weekly", value: "weekly" },
-  { label: "Bi-weekly", value: "biweekly" },
-  { label: "Monthly", value: "monthly" },
-];
 
 const CUSTOM_COLOR_PALETTE = [
   "#E74C3C", "#3498DB", "#2ECC71", "#9B59B6", "#1ABC9C",
@@ -61,7 +56,7 @@ export default function OnboardingScreen() {
   const [income, setIncome] = useState("");
   const [currencyIndex, setCurrencyIndex] = useState(0);
   const [incomeFrequency, setIncomeFrequency] = useState<IncomeFrequency>("monthly");
-  const [brokerage, setBrokerage] = useState("");
+  const [brokerages, setBrokerages] = useState<string[]>([]);
   const [alloc, setAlloc] = useState<AssetAllocation>({ ...allocation });
   const [showCurrencyPicker, setShowCurrencyPicker] = useState(false);
 
@@ -91,7 +86,7 @@ export default function OnboardingScreen() {
       await setProfile({
         afterTaxIncome: parseFloat(income) || 0,
         incomeFrequency,
-        brokerage,
+        brokerages,
         currency: selectedCurrency.symbol,
       });
       await setAllocation(alloc);
@@ -109,14 +104,16 @@ export default function OnboardingScreen() {
 
   const canProceed = () => {
     if (step === "income") return parseFloat(income) > 0;
-    if (step === "brokerage") return brokerage.length > 0;
+    if (step === "brokerage") return brokerages.length > 0;
     if (step === "allocation") return allocTotal === 100;
     return true;
   };
 
   const handleSelectBroker = (name: string) => {
-    setBrokerage(name);
-    setShowOtherBroker(false);
+    setBrokerages(prev => {
+      if (prev.includes(name)) return prev.filter(x => x !== name);
+      return [...prev, name];
+    });
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
 
@@ -216,7 +213,7 @@ export default function OnboardingScreen() {
 
             <Text style={styles.fieldLabel}>Pay Frequency</Text>
             <View style={styles.freqRow}>
-              {FREQ_OPTIONS.map((opt) => (
+              {INCOME_FREQUENCY_OPTIONS.map((opt) => (
                 <Pressable
                   key={opt.value}
                   style={[
@@ -245,10 +242,23 @@ export default function OnboardingScreen() {
       case "brokerage":
         return (
           <View style={styles.stepContainer}>
-            <Text style={styles.stepTitle}>Your Brokerage</Text>
+            <Text style={styles.stepTitle}>Your Brokerages</Text>
             <Text style={styles.stepDesc}>
-              Select the brokerage you use for reference tracking. This is just for your records.
+              Select the brokerages you use for reference tracking. You can choose multiple. This is just for your records.
             </Text>
+
+            {brokerages.length > 0 && (
+              <View style={styles.selectedBrokersRow}>
+                {brokerages.map((b) => (
+                  <View key={b} style={styles.selectedBrokerChip}>
+                    <Text style={styles.selectedBrokerChipText}>{b}</Text>
+                    <Pressable onPress={() => setBrokerages(prev => prev.filter(x => x !== b))}>
+                      <Feather name="x" size={12} color="rgba(255,255,255,0.6)" />
+                    </Pressable>
+                  </View>
+                ))}
+              </View>
+            )}
 
             <View style={styles.searchInputWrap}>
               <Feather name="search" size={18} color="rgba(255,255,255,0.4)" />
@@ -302,39 +312,38 @@ export default function OnboardingScreen() {
               contentContainerStyle={styles.brokerageContent}
               keyboardShouldPersistTaps="handled"
             >
-              {filteredBrokers.map((b) => (
-                <Pressable
-                  key={b.name}
-                  style={[
-                    styles.brokerageItem,
-                    brokerage === b.name && styles.brokerageItemSelected,
-                  ]}
-                  onPress={() => handleSelectBroker(b.name)}
-                >
-                  <View style={styles.brokerInfo}>
-                    <Text
-                      style={[
-                        styles.brokerageText,
-                        brokerage === b.name && styles.brokerageTextSelected,
-                      ]}
-                    >
-                      {b.name}
-                    </Text>
-                    <Text style={styles.brokerRegionLabel}>{b.region}</Text>
-                  </View>
-                  {brokerage === b.name && (
-                    <Ionicons name="checkmark-circle" size={22} color={Colors.light.tint} />
-                  )}
-                </Pressable>
-              ))}
+              {filteredBrokers.map((b) => {
+                const isSelected = brokerages.includes(b.name);
+                return (
+                  <Pressable
+                    key={b.name}
+                    style={[
+                      styles.brokerageItem,
+                      isSelected && styles.brokerageItemSelected,
+                    ]}
+                    onPress={() => handleSelectBroker(b.name)}
+                  >
+                    <View style={styles.brokerInfo}>
+                      <Text
+                        style={[
+                          styles.brokerageText,
+                          isSelected && styles.brokerageTextSelected,
+                        ]}
+                      >
+                        {b.name}
+                      </Text>
+                      <Text style={styles.brokerRegionLabel}>{b.region}</Text>
+                    </View>
+                    {isSelected && (
+                      <Ionicons name="checkmark-circle" size={22} color={Colors.light.tint} />
+                    )}
+                  </Pressable>
+                );
+              })}
 
               {!showOtherBroker ? (
                 <Pressable
-                  style={[
-                    styles.brokerageItem,
-                    styles.otherBrokerBtn,
-                    brokerage !== "" && !filteredBrokers.some((b) => b.name === brokerage) && styles.brokerageItemSelected,
-                  ]}
+                  style={[styles.brokerageItem, styles.otherBrokerBtn]}
                   onPress={() => setShowOtherBroker(true)}
                 >
                   <View style={styles.brokerInfo}>
@@ -355,6 +364,8 @@ export default function OnboardingScreen() {
                     onSubmitEditing={() => {
                       if (otherBrokerName.trim()) {
                         handleSelectBroker(otherBrokerName.trim());
+                        setOtherBrokerName("");
+                        setShowOtherBroker(false);
                       }
                     }}
                   />
@@ -363,6 +374,8 @@ export default function OnboardingScreen() {
                     onPress={() => {
                       if (otherBrokerName.trim()) {
                         handleSelectBroker(otherBrokerName.trim());
+                        setOtherBrokerName("");
+                        setShowOtherBroker(false);
                       }
                     }}
                   >
@@ -1262,5 +1275,27 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: "DMSans_600SemiBold",
     color: Colors.light.white,
+  },
+  selectedBrokersRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginBottom: 10,
+  },
+  selectedBrokerChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: "rgba(0,201,167,0.2)",
+    borderWidth: 1,
+    borderColor: Colors.light.tint,
+  },
+  selectedBrokerChipText: {
+    fontSize: 12,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.tint,
   },
 });
