@@ -53,6 +53,7 @@ export default function InvestScreen() {
   const [tickerSearch, setTickerSearch] = useState("");
   const [selectedExchange, setSelectedExchange] = useState("ALL");
   const [showAddSchedule, setShowAddSchedule] = useState(false);
+  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
   const [schedAmount, setSchedAmount] = useState("");
   const [schedFreq, setSchedFreq] = useState<DCAFrequency>("monthly");
   const [schedDay, setSchedDay] = useState(1);
@@ -98,24 +99,55 @@ export default function InvestScreen() {
 
   const curr = profile?.currency || "$";
 
-  const handleAddSchedule = async () => {
-    const amount = parseFloat(schedAmount);
-    if (!amount || amount <= 0) return;
-    await addDCASchedule({
-      amount,
-      frequency: schedFreq,
-      dayOfWeek: schedDayOfWeek,
-      dayOfMonth: schedDay,
-      timeHour: 9,
-      timeMinute: 0,
-      active: true,
-      tickerAllocations: schedTickerAllocs.length > 0 ? schedTickerAllocs : undefined,
-    });
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setShowAddSchedule(false);
+  const resetSchedForm = () => {
     setSchedAmount("");
+    setSchedFreq("monthly");
+    setSchedDay(1);
+    setSchedDayOfWeek(1);
     setSchedTickerAllocs([]);
     setSchedTickerSearch("");
+    setEditingScheduleId(null);
+  };
+
+  const openEditSchedule = (scheduleId: string) => {
+    const s = dcaSchedules.find((sc) => sc.id === scheduleId);
+    if (!s) return;
+    setEditingScheduleId(scheduleId);
+    setSchedAmount(s.amount.toString());
+    setSchedFreq(s.frequency);
+    setSchedDay(s.dayOfMonth);
+    setSchedDayOfWeek(s.dayOfWeek);
+    setSchedTickerAllocs(s.tickerAllocations ? [...s.tickerAllocations] : []);
+    setSchedTickerSearch("");
+    setShowAddSchedule(true);
+  };
+
+  const handleSaveSchedule = async () => {
+    const amount = parseFloat(schedAmount);
+    if (!amount || amount <= 0) return;
+    if (editingScheduleId) {
+      await updateDCASchedule(editingScheduleId, {
+        amount,
+        frequency: schedFreq,
+        dayOfWeek: schedDayOfWeek,
+        dayOfMonth: schedDay,
+        tickerAllocations: schedTickerAllocs.length > 0 ? schedTickerAllocs : undefined,
+      });
+    } else {
+      await addDCASchedule({
+        amount,
+        frequency: schedFreq,
+        dayOfWeek: schedDayOfWeek,
+        dayOfMonth: schedDay,
+        timeHour: 9,
+        timeMinute: 0,
+        active: true,
+        tickerAllocations: schedTickerAllocs.length > 0 ? schedTickerAllocs : undefined,
+      });
+    }
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setShowAddSchedule(false);
+    resetSchedForm();
   };
 
   const handleLogInvestment = async (scheduleId: string) => {
@@ -272,6 +304,7 @@ export default function InvestScreen() {
               style={styles.addBtn}
               onPress={() => {
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                resetSchedForm();
                 setShowAddSchedule(true);
               }}
             >
@@ -298,6 +331,14 @@ export default function InvestScreen() {
                     </Text>
                   </View>
                   <View style={styles.scheduleActions}>
+                    <Pressable
+                      onPress={() => {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        openEditSchedule(schedule.id);
+                      }}
+                    >
+                      <Feather name="edit-2" size={16} color={Colors.light.textSecondary} />
+                    </Pressable>
                     <Pressable
                       style={[styles.toggleBtn, schedule.active && styles.toggleBtnActive]}
                       onPress={() => {
@@ -534,8 +575,8 @@ export default function InvestScreen() {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>New DCA Schedule</Text>
-              <Pressable onPress={() => { setShowAddSchedule(false); setSchedTickerAllocs([]); }}>
+              <Text style={styles.modalTitle}>{editingScheduleId ? "Edit Schedule" : "New DCA Schedule"}</Text>
+              <Pressable onPress={() => { setShowAddSchedule(false); resetSchedForm(); }}>
                 <Feather name="x" size={24} color={Colors.light.text} />
               </Pressable>
             </View>
@@ -639,7 +680,7 @@ export default function InvestScreen() {
               )}
               <View style={styles.schedTickerList}>
                 {schedBrowseTickers.map((t) => {
-                  const alloc = schedTickerAllocs.find((a) => a.tickerId === t.id);
+                  const alloc = schedTickerAllocs.find((a) => a.tickerId === t.id || a.symbol.toUpperCase() === t.symbol.toUpperCase());
                   const isChecked = !!alloc;
                   return (
                     <View key={t.id} style={styles.schedTickerItem}>
@@ -682,10 +723,10 @@ export default function InvestScreen() {
 
               <Pressable
                 style={[styles.saveBtn, (!schedAmount || parseFloat(schedAmount) <= 0) && styles.saveBtnDisabled]}
-                onPress={handleAddSchedule}
+                onPress={handleSaveSchedule}
                 disabled={!schedAmount || parseFloat(schedAmount) <= 0}
               >
-                <Text style={styles.saveBtnText}>Create Schedule</Text>
+                <Text style={styles.saveBtnText}>{editingScheduleId ? "Save Changes" : "Create Schedule"}</Text>
               </Pressable>
             </ScrollView>
           </View>
@@ -883,7 +924,8 @@ const styles = StyleSheet.create({
   },
   scheduleActions: {
     flexDirection: "row",
-    gap: 8,
+    alignItems: "center",
+    gap: 10,
   },
   toggleBtn: {
     paddingHorizontal: 12,

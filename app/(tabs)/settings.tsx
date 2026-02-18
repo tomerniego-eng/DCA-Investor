@@ -156,13 +156,18 @@ export default function SettingsScreen() {
       reverseMap[assetKey].push(secType as SecurityType);
     }
     const tickerUpdates: { id: string; allocation: number }[] = [];
+    const mismatchClasses: string[] = [];
     for (const [assetKey, secTypes] of Object.entries(reverseMap)) {
       const matchingTickers = tickers.filter((t) => secTypes.includes(t.securityType || "other"));
+      const tickerSum = matchingTickers.reduce((s, t) => s + t.allocation, 0);
+      const newVal = parsed[assetKey] || 0;
       if (matchingTickers.length === 1) {
-        const newVal = parsed[assetKey] || 0;
-        if (matchingTickers[0].allocation !== newVal) {
+        if (Math.abs(matchingTickers[0].allocation - newVal) >= 0.02) {
           tickerUpdates.push({ id: matchingTickers[0].id, allocation: newVal });
         }
+      } else if (matchingTickers.length > 1 && Math.abs(tickerSum - newVal) >= 0.02) {
+        const label = assetLabels[assetKey] || assetKey;
+        mismatchClasses.push(label);
       }
     }
     if (tickerUpdates.length > 0) {
@@ -171,6 +176,16 @@ export default function SettingsScreen() {
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setShowEditHoldings(false);
+
+    if (mismatchClasses.length > 0) {
+      setTimeout(() => {
+        Alert.alert(
+          "Ticker Amounts May Need Updating",
+          `You changed the total for ${mismatchClasses.join(", ")} but you have multiple tickers in ${mismatchClasses.length === 1 ? "this class" : "these classes"}. Please update individual ticker amounts on the Investments page to match.`,
+          [{ text: "OK" }]
+        );
+      }, 400);
+    }
   };
 
   const actualPercentages = totalHoldings > 0

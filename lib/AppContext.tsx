@@ -231,6 +231,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const addTicker = useCallback(async (symbol: string, name: string, exchange?: string, secType?: SecurityType) => {
+    const existing = tickers.find((t) => t.symbol.toUpperCase() === symbol.toUpperCase());
+    if (existing) return;
     const newTicker: Ticker = {
       id: Crypto.randomUUID(),
       symbol: symbol.toUpperCase(),
@@ -257,7 +259,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     setTickersState(updated);
     await AppStorage.setTickers(updated);
-  }, [tickers]);
+    const newTotals = computeTickerTotalsByAssetKey(updated, assetClasses);
+    const newHoldings = { ...actualHoldings };
+    let changed = false;
+    Object.entries(newTotals).forEach(([key, total]) => {
+      if (Math.abs((newHoldings[key] || 0) - total) >= 0.01) {
+        newHoldings[key] = total;
+        changed = true;
+      }
+    });
+    if (changed) {
+      setActualHoldingsState(newHoldings);
+      await AppStorage.setActualHoldings(newHoldings);
+    }
+  }, [tickers, actualHoldings, assetClasses]);
 
   const addDCASchedule = useCallback(async (s: Omit<DCASchedule, "id" | "createdAt">) => {
     const newSchedule: DCASchedule = {
@@ -324,7 +339,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
         tickerAmounts.push({ symbol: ta.symbol, amount: actualAmount });
 
-        const existingIdx = updatedTickers.findIndex((t) => t.id === ta.tickerId);
+        let existingIdx = updatedTickers.findIndex((t) => t.id === ta.tickerId);
+        if (existingIdx < 0) {
+          existingIdx = updatedTickers.findIndex((t) => t.symbol.toUpperCase() === ta.symbol.toUpperCase());
+        }
         if (existingIdx >= 0) {
           updatedTickers[existingIdx] = {
             ...updatedTickers[existingIdx],
@@ -334,8 +352,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
           if (assetKey) holdingDeltas[assetKey] = (holdingDeltas[assetKey] || 0) + actualAmount;
         } else {
           const newTicker: Ticker = {
-            id: ta.tickerId,
-            symbol: ta.symbol,
+            id: Crypto.randomUUID(),
+            symbol: ta.symbol.toUpperCase(),
             name: ta.symbol,
             allocation: actualAmount,
             securityType: inferSecurityType(ta.symbol, ""),
