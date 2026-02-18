@@ -81,6 +81,11 @@ export default function SettingsScreen() {
   const [editNotifSettings, setEditNotifSettings] = useState<NotificationSettings>({ ...notificationSettings });
   const [showCustomRebalance, setShowCustomRebalance] = useState(false);
   const [customRebalanceValue, setCustomRebalanceValue] = useState("");
+  const [holdingsMismatchInfo, setHoldingsMismatchInfo] = useState<{
+    parsed: ActualHoldings;
+    autoSyncUpdates: { id: string; allocation: number }[];
+    discrepancies: { label: string; assetKey: string; newVal: number; tickerSum: number; tickerCount: number }[];
+  } | null>(null);
 
   const [editIncome, setEditIncome] = useState(profile?.afterTaxIncome?.toString() || "");
   const [editBrokerages, setEditBrokerages] = useState<string[]>(profile?.brokerages || []);
@@ -177,47 +182,7 @@ export default function SettingsScreen() {
     }
 
     if (discrepancies.length > 0) {
-      const curr = profile?.currency || "$";
-      const lines = discrepancies.map((d) => {
-        if (d.tickerCount === 0) {
-          return `${d.label}: You entered ${curr}${d.newVal.toLocaleString()} but you have no ${d.label.toLowerCase()} tickers on the Investments page. Add tickers first, or the value won't match your portfolio.`;
-        }
-        return `${d.label}: You entered ${curr}${d.newVal.toLocaleString()} but your ${d.tickerCount} ticker${d.tickerCount > 1 ? "s" : ""} total ${curr}${d.tickerSum.toLocaleString()}. Update individual ticker amounts on the Investments page to match.`;
-      });
-
-      Alert.alert(
-        "Holdings Mismatch",
-        lines.join("\n\n") + "\n\nSave anyway, or use the amounts from your tickers?",
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Use Ticker Values",
-            onPress: async () => {
-              const tickerBased = { ...parsed };
-              for (const d of discrepancies) {
-                tickerBased[d.assetKey] = d.tickerSum;
-              }
-              await setActualHoldings(tickerBased);
-              if (autoSyncUpdates.length > 0) {
-                await updateTickerAllocations(autoSyncUpdates);
-              }
-              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-              setShowEditHoldings(false);
-            },
-          },
-          {
-            text: "Save Anyway",
-            onPress: async () => {
-              await setActualHoldings(parsed);
-              if (autoSyncUpdates.length > 0) {
-                await updateTickerAllocations(autoSyncUpdates);
-              }
-              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-              setShowEditHoldings(false);
-            },
-          },
-        ]
-      );
+      setHoldingsMismatchInfo({ parsed, autoSyncUpdates, discrepancies });
       return;
     }
 
@@ -1157,6 +1122,71 @@ export default function SettingsScreen() {
         </View>
       </Modal>
 
+      <Modal visible={!!holdingsMismatchInfo} animationType="fade" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.mismatchModal, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
+            <Text style={styles.mismatchModalTitle}>Holdings Mismatch</Text>
+            <ScrollView style={styles.mismatchModalScroll} showsVerticalScrollIndicator={false}>
+              {holdingsMismatchInfo?.discrepancies.map((d, i) => (
+                <View key={d.assetKey} style={[styles.mismatchItem, i > 0 && { marginTop: 12 }]}>
+                  <Text style={styles.mismatchItemTitle}>{d.label}</Text>
+                  <Text style={styles.mismatchItemDesc}>
+                    {d.tickerCount === 0
+                      ? `You entered ${curr}${d.newVal.toLocaleString()} but have no ${d.label.toLowerCase()} tickers on the Investments page.`
+                      : `You entered ${curr}${d.newVal.toLocaleString()} but your ${d.tickerCount} ticker${d.tickerCount > 1 ? "s" : ""} total ${curr}${d.tickerSum.toLocaleString()}.`}
+                  </Text>
+                </View>
+              ))}
+              <Text style={styles.mismatchPrompt}>
+                Save your entered values, or use the amounts from your tickers?
+              </Text>
+            </ScrollView>
+            <View style={styles.mismatchActions}>
+              <Pressable
+                style={styles.mismatchCancelBtn}
+                onPress={() => setHoldingsMismatchInfo(null)}
+              >
+                <Text style={styles.mismatchCancelText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                style={styles.mismatchTickerBtn}
+                onPress={async () => {
+                  if (!holdingsMismatchInfo) return;
+                  const tickerBased = { ...holdingsMismatchInfo.parsed };
+                  for (const d of holdingsMismatchInfo.discrepancies) {
+                    tickerBased[d.assetKey] = d.tickerSum;
+                  }
+                  await setActualHoldings(tickerBased);
+                  if (holdingsMismatchInfo.autoSyncUpdates.length > 0) {
+                    await updateTickerAllocations(holdingsMismatchInfo.autoSyncUpdates);
+                  }
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  setHoldingsMismatchInfo(null);
+                  setShowEditHoldings(false);
+                }}
+              >
+                <Text style={styles.mismatchTickerText}>Use Ticker Values</Text>
+              </Pressable>
+              <Pressable
+                style={styles.mismatchSaveBtn}
+                onPress={async () => {
+                  if (!holdingsMismatchInfo) return;
+                  await setActualHoldings(holdingsMismatchInfo.parsed);
+                  if (holdingsMismatchInfo.autoSyncUpdates.length > 0) {
+                    await updateTickerAllocations(holdingsMismatchInfo.autoSyncUpdates);
+                  }
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  setHoldingsMismatchInfo(null);
+                  setShowEditHoldings(false);
+                }}
+              >
+                <Text style={styles.mismatchSaveText}>Save Anyway</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
     </View>
   );
 }
@@ -1878,5 +1908,90 @@ const styles = StyleSheet.create({
     fontFamily: "DMSans_400Regular",
     color: Colors.light.textSecondary,
     marginTop: 1,
+  },
+  mismatchModal: {
+    backgroundColor: Colors.light.white,
+    borderRadius: 20,
+    paddingTop: 24,
+    paddingHorizontal: 20,
+    marginHorizontal: 20,
+    maxHeight: "70%" as any,
+  },
+  mismatchModalTitle: {
+    fontSize: 18,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+    marginBottom: 16,
+  },
+  mismatchModalScroll: {
+    maxHeight: 200,
+  },
+  mismatchItem: {
+    backgroundColor: Colors.light.cardBg,
+    borderRadius: 10,
+    padding: 12,
+    borderLeftWidth: 3,
+    borderLeftColor: Colors.light.accent,
+  },
+  mismatchItemTitle: {
+    fontSize: 14,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+    marginBottom: 4,
+  },
+  mismatchItemDesc: {
+    fontSize: 13,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    lineHeight: 18,
+  },
+  mismatchPrompt: {
+    fontSize: 13,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  mismatchActions: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  mismatchCancelBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 10,
+    backgroundColor: Colors.light.cardBg,
+    alignItems: "center",
+  },
+  mismatchCancelText: {
+    fontSize: 13,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.textSecondary,
+  },
+  mismatchTickerBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 10,
+    backgroundColor: Colors.light.tint,
+    alignItems: "center",
+  },
+  mismatchTickerText: {
+    fontSize: 13,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.white,
+  },
+  mismatchSaveBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 10,
+    backgroundColor: Colors.light.accent,
+    alignItems: "center",
+  },
+  mismatchSaveText: {
+    fontSize: 13,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
   },
 });
