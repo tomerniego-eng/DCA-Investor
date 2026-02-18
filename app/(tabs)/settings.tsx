@@ -69,6 +69,7 @@ export default function SettingsScreen() {
     tickers,
     updateTickerAllocations,
     syncTickerHoldings,
+    tickerTotalsByAssetKey,
   } = useApp();
 
   const [showEditProfile, setShowEditProfile] = useState(false);
@@ -750,31 +751,44 @@ export default function SettingsScreen() {
                 <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                   {assetClasses.map((c) => {
                     const key = c.key;
+                    const tickerTotal = tickerTotalsByAssetKey[key] || 0;
+                    const enteredVal = parseFloat(editHoldingsStr[key]) || 0;
+                    const hasMismatch = tickerTotal > 0 && Math.abs(tickerTotal - enteredVal) > 0.01;
                     return (
-                      <View key={key} style={styles.holdingRow}>
-                        <View style={styles.holdingLabel}>
-                          <View style={[styles.allocDot, { backgroundColor: assetColors[key] }]} />
-                          <Text style={styles.allocLabelText}>{assetLabels[key]}</Text>
+                      <View key={key}>
+                        <View style={styles.holdingRow}>
+                          <View style={styles.holdingLabel}>
+                            <View style={[styles.allocDot, { backgroundColor: assetColors[key] }]} />
+                            <Text style={styles.allocLabelText}>{assetLabels[key]}</Text>
+                          </View>
+                          <View style={styles.holdingInputWrap}>
+                            <Text style={styles.holdingCurr}>{curr}</Text>
+                            <TextInput
+                              style={styles.holdingInput}
+                              value={editHoldingsStr[key] ?? ""}
+                              onChangeText={(v) => {
+                                const cleaned = v.replace(/[^0-9.]/g, "");
+                                const parts = cleaned.split(".");
+                                const sanitized = parts.length > 2
+                                  ? parts[0] + "." + parts.slice(1).join("")
+                                  : cleaned;
+                                setEditHoldingsStr((prev) => ({ ...prev, [key]: sanitized }));
+                              }}
+                              keyboardType="decimal-pad"
+                              placeholder="0.00"
+                              placeholderTextColor={Colors.light.gray300}
+                              selectTextOnFocus
+                            />
+                          </View>
                         </View>
-                        <View style={styles.holdingInputWrap}>
-                          <Text style={styles.holdingCurr}>{curr}</Text>
-                          <TextInput
-                            style={styles.holdingInput}
-                            value={editHoldingsStr[key] ?? ""}
-                            onChangeText={(v) => {
-                              const cleaned = v.replace(/[^0-9.]/g, "");
-                              const parts = cleaned.split(".");
-                              const sanitized = parts.length > 2
-                                ? parts[0] + "." + parts.slice(1).join("")
-                                : cleaned;
-                              setEditHoldingsStr((prev) => ({ ...prev, [key]: sanitized }));
-                            }}
-                            keyboardType="decimal-pad"
-                            placeholder="0.00"
-                            placeholderTextColor={Colors.light.gray300}
-                            selectTextOnFocus
-                          />
-                        </View>
+                        {hasMismatch && (
+                          <View style={styles.mismatchRow}>
+                            <Feather name="alert-circle" size={12} color={Colors.light.accent} />
+                            <Text style={styles.mismatchText}>
+                              Ticker total: {curr}{tickerTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </Text>
+                          </View>
+                        )}
                       </View>
                     );
                   })}
@@ -1563,6 +1577,18 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: Colors.light.gray100,
+  },
+  mismatchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingBottom: 8,
+    paddingLeft: 20,
+  },
+  mismatchText: {
+    fontSize: 11,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.accent,
   },
   holdingLabel: {
     flexDirection: "row",
