@@ -72,6 +72,7 @@ export default function SettingsScreen() {
     updateTickerAllocations,
     syncTickerHoldings,
     tickerTotalsByAssetKey,
+    addUnsyncedHoldingKeys,
   } = useApp();
 
   const [showEditProfile, setShowEditProfile] = useState(false);
@@ -1191,6 +1192,9 @@ export default function SettingsScreen() {
                   if (holdingsMismatchInfo.autoSyncUpdates.length > 0) {
                     await updateTickerAllocations(holdingsMismatchInfo.autoSyncUpdates);
                   }
+                  await addUnsyncedHoldingKeys(
+                    holdingsMismatchInfo.discrepancies.map((d) => d.assetKey)
+                  );
                   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                   setHoldingsMismatchInfo(null);
                   setShowEditHoldings(false);

@@ -70,6 +70,10 @@ interface AppContextValue {
   totalHoldings: number;
   notificationSettings: NotificationSettings;
   setNotificationSettings: (n: NotificationSettings) => Promise<void>;
+  unsyncedHoldingKeys: string[];
+  addUnsyncedHoldingKeys: (keys: string[]) => Promise<void>;
+  removeUnsyncedHoldingKeys: (keys: string[]) => Promise<void>;
+  syncHoldingsForKeys: (keys: string[]) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -88,10 +92,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [investmentLog, setInvestmentLogState] = useState<InvestmentLogEntry[]>([]);
   const [spendingLog, setSpendingLogState] = useState<SpendingLogEntry[]>([]);
   const [notificationSettings, setNotificationSettingsState] = useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS);
+  const [unsyncedHoldingKeys, setUnsyncedHoldingKeysState] = useState<string[]>([]);
 
   useEffect(() => {
     (async () => {
-      const [ob, pr, ac, al, ti, ds, sb, bc, ah, il, sl, ns] = await Promise.all([
+      const [ob, pr, ac, al, ti, ds, sb, bc, ah, il, sl, ns, uhk] = await Promise.all([
         AppStorage.isOnboardingDone(),
         AppStorage.getProfile(),
         AppStorage.getAssetClasses(),
@@ -104,7 +109,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         AppStorage.getInvestmentLog(),
         AppStorage.getSpendingLog(),
         AppStorage.getNotificationSettings(),
+        AppStorage.getUnsyncedHoldingKeys(),
       ]);
+      setUnsyncedHoldingKeysState(uhk || []);
       setOnboardingDoneState(ob);
       if (pr) {
         const migrated = { ...pr };
@@ -246,6 +253,49 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await AppStorage.setTickers(updated);
   }, [tickers]);
 
+  const addUnsyncedHoldingKeys = useCallback(async (keys: string[]) => {
+    setUnsyncedHoldingKeysState((prev) => {
+      const updated = Array.from(new Set([...prev, ...keys]));
+      AppStorage.setUnsyncedHoldingKeys(updated);
+      return updated;
+    });
+  }, []);
+
+  const removeUnsyncedHoldingKeys = useCallback(async (keys: string[]) => {
+    const keySet = new Set(keys);
+    setUnsyncedHoldingKeysState((prev) => {
+      const updated = prev.filter((k) => !keySet.has(k));
+      AppStorage.setUnsyncedHoldingKeys(updated);
+      return updated;
+    });
+  }, []);
+
+  const syncHoldingsForKeys = useCallback(async (keys: string[]) => {
+    const totals = computeTickerTotalsByAssetKey(tickers, assetClasses);
+    setActualHoldingsState((prev) => {
+      const newHoldings = { ...prev };
+      let changed = false;
+      keys.forEach((key) => {
+        const total = totals[key] || 0;
+        if (Math.abs((newHoldings[key] || 0) - total) >= 0.01) {
+          newHoldings[key] = total;
+          changed = true;
+        }
+      });
+      if (changed) {
+        AppStorage.setActualHoldings(newHoldings);
+        return newHoldings;
+      }
+      return prev;
+    });
+    const keySet = new Set(keys);
+    setUnsyncedHoldingKeysState((prev) => {
+      const updated = prev.filter((k) => !keySet.has(k));
+      AppStorage.setUnsyncedHoldingKeys(updated);
+      return updated;
+    });
+  }, [tickers, assetClasses]);
+
   const syncHoldingsFromTickers = useCallback(async (tickerList: Ticker[]) => {
     const newTotals = computeTickerTotalsByAssetKey(tickerList, assetClasses);
     setActualHoldingsState((prev) => {
@@ -255,6 +305,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         tickerList.map((t) => getAssetKeyForTicker(t)).filter(Boolean)
       );
       allTickerAssetKeys.forEach((key) => {
+        if (unsyncedHoldingKeys.includes(key)) return;
         const total = newTotals[key] || 0;
         if (Math.abs((newHoldings[key] || 0) - total) >= 0.01) {
           newHoldings[key] = total;
@@ -267,7 +318,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       return prev;
     });
-  }, [assetClasses]);
+  }, [assetClasses, unsyncedHoldingKeys]);
 
   const removeTicker = useCallback(async (id: string) => {
     const updated = tickers.filter((t) => t.id !== id);
@@ -544,6 +595,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       totalHoldings,
       notificationSettings,
       setNotificationSettings,
+      unsyncedHoldingKeys,
+      addUnsyncedHoldingKeys,
+      removeUnsyncedHoldingKeys,
+      syncHoldingsForKeys,
     }),
     [
       loading, onboardingDone, setOnboardingDone, profile, setProfile,
@@ -556,6 +611,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateInvestmentLog, removeInvestmentLog,
       syncTickerHoldings, tickerTotalsByAssetKey, spendingLog, addSpendingLog,
       totalHoldings, notificationSettings, setNotificationSettings,
+      unsyncedHoldingKeys, addUnsyncedHoldingKeys, removeUnsyncedHoldingKeys,
+      syncHoldingsForKeys,
     ]
   );
 

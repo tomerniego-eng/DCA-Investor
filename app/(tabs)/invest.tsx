@@ -15,7 +15,7 @@ import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
 import { useApp } from "@/lib/AppContext";
-import { DCAFrequency, InvestmentLogEntry, DCATickerAllocation, SECURITY_TYPE_LABELS, SecurityType } from "@/lib/storage";
+import { DCAFrequency, InvestmentLogEntry, DCATickerAllocation, SECURITY_TYPE_LABELS, SecurityType, getAssetKeyForTicker, computeTickerTotalsByAssetKey } from "@/lib/storage";
 import { searchTickers, EXCHANGES, getExchangeTickerCount } from "@/lib/tickers";
 
 const FREQ_OPTIONS: { label: string; value: DCAFrequency }[] = [
@@ -47,6 +47,13 @@ export default function InvestScreen() {
     reverseDCAInvestment,
     updateInvestmentLog,
     removeInvestmentLog,
+    unsyncedHoldingKeys,
+    syncHoldingsForKeys,
+    removeUnsyncedHoldingKeys,
+    actualHoldings,
+    assetLabels,
+    assetColors,
+    assetClasses,
   } = useApp();
 
   const [showAddTicker, setShowAddTicker] = useState(false);
@@ -63,6 +70,10 @@ export default function InvestScreen() {
 
   const [tickerAllocStr, setTickerAllocStr] = useState<Record<string, string>>({});
   const [focusedTickerId, setFocusedTickerId] = useState<string | null>(null);
+  const [holdingSyncPrompt, setHoldingSyncPrompt] = useState<{
+    keys: string[];
+    details: { assetKey: string; label: string; holdingVal: number; tickerTotal: number }[];
+  } | null>(null);
 
   useEffect(() => {
     setTickerAllocStr((prev) => {
@@ -75,6 +86,31 @@ export default function InvestScreen() {
       return next;
     });
   }, [tickers]);
+
+  useEffect(() => {
+    if (unsyncedHoldingKeys.length === 0) return;
+    const totals = computeTickerTotalsByAssetKey(tickers, assetClasses);
+    const affectedKeys: string[] = [];
+    const details: { assetKey: string; label: string; holdingVal: number; tickerTotal: number }[] = [];
+    for (const key of unsyncedHoldingKeys) {
+      const tickerTotal = totals[key] || 0;
+      if (tickerTotal > 0) {
+        const holdingVal = actualHoldings[key] || 0;
+        if (Math.abs(holdingVal - tickerTotal) >= 0.02) {
+          affectedKeys.push(key);
+          details.push({
+            assetKey: key,
+            label: assetLabels[key] || key,
+            holdingVal,
+            tickerTotal,
+          });
+        }
+      }
+    }
+    if (affectedKeys.length > 0 && !holdingSyncPrompt) {
+      setHoldingSyncPrompt({ keys: affectedKeys, details });
+    }
+  }, [tickers, unsyncedHoldingKeys, actualHoldings, assetLabels, assetClasses]);
 
   const tickerTotal = useMemo(() => tickers.reduce((s, t) => s + t.allocation, 0), [tickers]);
 
@@ -753,6 +789,67 @@ export default function InvestScreen() {
                 <Text style={styles.saveBtnText}>{editingScheduleId ? "Save Changes" : "Create Schedule"}</Text>
               </Pressable>
             </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={!!holdingSyncPrompt} animationType="fade" transparent>
+        <View style={styles.syncModalOverlay}>
+          <View style={[styles.syncModal, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
+            <View style={styles.syncModalHeader}>
+              <View style={styles.syncModalIconWrap}>
+                <Feather name="refresh-cw" size={18} color={Colors.light.tint} />
+              </View>
+              <Text style={styles.syncModalTitle}>Update Holdings?</Text>
+            </View>
+            <Text style={styles.syncModalDesc}>
+              You added ticker amounts for asset classes where your holdings were set separately. Would you like to update your holdings in Settings to match your ticker totals?
+            </Text>
+            <ScrollView style={styles.syncModalScroll} showsVerticalScrollIndicator={false}>
+              {holdingSyncPrompt?.details.map((d, i) => (
+                <View key={d.assetKey} style={[styles.syncModalItem, i > 0 && { marginTop: 8 }]}>
+                  <View style={styles.syncModalItemHeader}>
+                    <View style={[styles.syncModalDot, { backgroundColor: assetColors[d.assetKey] || Colors.light.gray300 }]} />
+                    <Text style={styles.syncModalItemLabel}>{d.label}</Text>
+                  </View>
+                  <View style={styles.syncModalCompare}>
+                    <View style={styles.syncModalCompareCol}>
+                      <Text style={styles.syncModalCompareLabel}>Current holding</Text>
+                      <Text style={styles.syncModalCompareVal}>{curr}{d.holdingVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
+                    </View>
+                    <Feather name="arrow-right" size={14} color="rgba(255,255,255,0.3)" style={{ marginHorizontal: 6, marginTop: 14 }} />
+                    <View style={styles.syncModalCompareCol}>
+                      <Text style={styles.syncModalCompareLabel}>Ticker total</Text>
+                      <Text style={[styles.syncModalCompareVal, { color: Colors.light.tint }]}>{curr}{d.tickerTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
+                    </View>
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+            <View style={styles.syncModalActions}>
+              <Pressable
+                style={styles.syncModalUpdateBtn}
+                onPress={async () => {
+                  if (!holdingSyncPrompt) return;
+                  await syncHoldingsForKeys(holdingSyncPrompt.keys);
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  setHoldingSyncPrompt(null);
+                }}
+              >
+                <Feather name="check-circle" size={16} color={Colors.light.white} />
+                <Text style={styles.syncModalUpdateText}>Update Holdings</Text>
+              </Pressable>
+              <Pressable
+                style={styles.syncModalKeepBtn}
+                onPress={async () => {
+                  if (!holdingSyncPrompt) return;
+                  await removeUnsyncedHoldingKeys(holdingSyncPrompt.keys);
+                  setHoldingSyncPrompt(null);
+                }}
+              >
+                <Text style={styles.syncModalKeepText}>Keep Current Holdings</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       </Modal>
@@ -1467,5 +1564,119 @@ const styles = StyleSheet.create({
     color: Colors.light.gray300,
     textAlign: "center" as const,
     paddingVertical: 16,
+  },
+  syncModalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  syncModal: {
+    backgroundColor: Colors.light.white,
+    borderRadius: 20,
+    paddingTop: 24,
+    paddingHorizontal: 20,
+    marginHorizontal: 20,
+    maxHeight: "80%" as any,
+    width: "90%" as any,
+  },
+  syncModalHeader: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    gap: 10,
+    marginBottom: 10,
+  },
+  syncModalIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "rgba(46,204,113,0.12)",
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+  },
+  syncModalTitle: {
+    fontSize: 17,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+    flex: 1,
+  },
+  syncModalDesc: {
+    fontSize: 13,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    lineHeight: 19,
+    marginBottom: 14,
+  },
+  syncModalScroll: {
+    maxHeight: 220,
+  },
+  syncModalItem: {
+    backgroundColor: Colors.light.cardBg,
+    borderRadius: 12,
+    padding: 12,
+  },
+  syncModalItemHeader: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    gap: 8,
+    marginBottom: 8,
+  },
+  syncModalDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  syncModalItemLabel: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  syncModalCompare: {
+    flexDirection: "row" as const,
+    alignItems: "flex-start" as const,
+  },
+  syncModalCompareCol: {
+    flex: 1,
+  },
+  syncModalCompareLabel: {
+    fontSize: 11,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginBottom: 2,
+  },
+  syncModalCompareVal: {
+    fontSize: 14,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+  },
+  syncModalActions: {
+    gap: 8,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  syncModalUpdateBtn: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 12,
+    backgroundColor: Colors.light.tint,
+  },
+  syncModalUpdateText: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.white,
+  },
+  syncModalKeepBtn: {
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: Colors.light.cardBg,
+    alignItems: "center" as const,
+  },
+  syncModalKeepText: {
+    fontSize: 13,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.textSecondary,
   },
 });

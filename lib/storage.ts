@@ -15,6 +15,7 @@ const KEYS = {
   NOTIFICATION_SETTINGS: "steadyfolio_notification_settings",
   ASSET_CLASSES: "steadyfolio_asset_classes",
   BUDGET_CONFIG: "steadyfolio_budget_config",
+  UNSYNCED_HOLDING_KEYS: "steadyfolio_unsynced_holding_keys",
 };
 
 // ─── Income Frequency ────────────────────────────────────────────────────────
@@ -765,6 +766,11 @@ export const AppStorage = {
   getBudgetConfig: () =>
     getItem<BudgetConfig>(KEYS.BUDGET_CONFIG, DEFAULT_BUDGET_CONFIG),
   setBudgetConfig: (c: BudgetConfig) => setItem(KEYS.BUDGET_CONFIG, c),
+
+  getUnsyncedHoldingKeys: () =>
+    getItem<string[]>(KEYS.UNSYNCED_HOLDING_KEYS, []),
+  setUnsyncedHoldingKeys: (keys: string[]) =>
+    setItem(KEYS.UNSYNCED_HOLDING_KEYS, keys),
 
   clearAll: () => AsyncStorage.multiRemove(Object.values(KEYS)),
 };
