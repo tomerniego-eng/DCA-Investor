@@ -41,6 +41,8 @@ import {
   CurrencyDef,
   formatReminderLabel,
   ReminderUnit,
+  SECURITY_TYPE_ASSET_CLASS_MAP,
+  SecurityType,
 } from "@/lib/storage";
 
 const DEFAULT_KEYS = DEFAULT_ASSET_CLASSES.map((c) => c.key);
@@ -64,6 +66,9 @@ export default function SettingsScreen() {
     removeAssetClass,
     budgetConfig,
     setBudgetConfig,
+    tickers,
+    updateTickerAllocations,
+    syncTickerHoldings,
   } = useApp();
 
   const [showEditProfile, setShowEditProfile] = useState(false);
@@ -143,6 +148,26 @@ export default function SettingsScreen() {
       parsed[c.key] = parseFloat(editHoldingsStr[c.key]) || 0;
     });
     await setActualHoldings(parsed);
+
+    const reverseMap: Record<string, SecurityType[]> = {};
+    for (const [secType, assetKey] of Object.entries(SECURITY_TYPE_ASSET_CLASS_MAP)) {
+      if (!reverseMap[assetKey]) reverseMap[assetKey] = [];
+      reverseMap[assetKey].push(secType as SecurityType);
+    }
+    const tickerUpdates: { id: string; allocation: number }[] = [];
+    for (const [assetKey, secTypes] of Object.entries(reverseMap)) {
+      const matchingTickers = tickers.filter((t) => secTypes.includes(t.securityType || "other"));
+      if (matchingTickers.length === 1) {
+        const newVal = parsed[assetKey] || 0;
+        if (matchingTickers[0].allocation !== newVal) {
+          tickerUpdates.push({ id: matchingTickers[0].id, allocation: newVal });
+        }
+      }
+    }
+    if (tickerUpdates.length > 0) {
+      await updateTickerAllocations(tickerUpdates);
+    }
+
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setShowEditHoldings(false);
   };
@@ -366,86 +391,37 @@ export default function SettingsScreen() {
             </View>
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <Text style={styles.fieldLabel}>Currency</Text>
-              <Pressable
-                style={styles.currencyPickerBtn}
-                onPress={() => {
-                  if (!showCurrencyList) setCurrencySearch("");
-                  setShowCurrencyList(!showCurrencyList);
-                }}
-              >
-                <Text style={styles.currencyPickerBtnText}>
-                  {editCurrency} {ALL_CURRENCIES.find(c => c.symbol === editCurrency)?.code || ""} - {ALL_CURRENCIES.find(c => c.symbol === editCurrency)?.name || "Select currency"}
+              <View style={styles.currencyInlineWrap}>
+                <Text style={styles.currencyInlineLabel}>
+                  {editCurrency} {ALL_CURRENCIES.find(c => c.symbol === editCurrency)?.code || ""}
                 </Text>
-                <Feather name={showCurrencyList ? "chevron-up" : "chevron-down"} size={16} color={Colors.light.gray300} />
-              </Pressable>
-              {showCurrencyList && (
-                <View>
-                  <View style={styles.brokerSearchRow}>
-                    <Feather name="search" size={16} color={Colors.light.gray300} />
-                    <TextInput
-                      style={styles.brokerSearchInput}
-                      value={currencySearch}
-                      onChangeText={setCurrencySearch}
-                      placeholder="Search currencies..."
-                      placeholderTextColor={Colors.light.gray300}
-                    />
-                    {currencySearch.length > 0 && (
-                      <Pressable onPress={() => setCurrencySearch("")}>
-                        <Feather name="x" size={16} color={Colors.light.gray300} />
-                      </Pressable>
-                    )}
-                  </View>
-                  {currencySearch.length === 0 && (
-                    <>
-                      <Text style={styles.currencySectionLabel}>Popular</Text>
-                      {MAIN_CURRENCIES.map((c) => {
-                        const isSelected = editCurrency === c.symbol;
-                        return (
-                          <Pressable
-                            key={c.code}
-                            style={[styles.currencyOption, isSelected && styles.currencyOptionActive]}
-                            onPress={() => {
-                              setEditCurrency(c.symbol);
-                              setShowCurrencyList(false);
-                            }}
-                          >
-                            <View style={styles.currencyOptionInfo}>
-                              <Text style={[styles.currencyOptionSymbol, isSelected && styles.currencyOptionSymbolActive]}>{c.symbol}</Text>
-                              <View>
-                                <Text style={[styles.currencyOptionCode, isSelected && styles.currencyOptionCodeActive]}>{c.code}</Text>
-                                <Text style={styles.currencyOptionName}>{c.name}</Text>
-                              </View>
-                            </View>
-                            {isSelected && <Ionicons name="checkmark" size={20} color={Colors.light.tint} />}
-                          </Pressable>
-                        );
-                      })}
-                      <Text style={styles.currencySectionLabel}>All Currencies</Text>
-                      {ALL_CURRENCIES.filter(c => !mainCurrencyCodes.includes(c.code)).map((c) => {
-                        const isSelected = editCurrency === c.symbol;
-                        return (
-                          <Pressable
-                            key={c.code}
-                            style={[styles.currencyOption, isSelected && styles.currencyOptionActive]}
-                            onPress={() => {
-                              setEditCurrency(c.symbol);
-                              setShowCurrencyList(false);
-                            }}
-                          >
-                            <View style={styles.currencyOptionInfo}>
-                              <Text style={[styles.currencyOptionSymbol, isSelected && styles.currencyOptionSymbolActive]}>{c.symbol}</Text>
-                              <View>
-                                <Text style={[styles.currencyOptionCode, isSelected && styles.currencyOptionCodeActive]}>{c.code}</Text>
-                                <Text style={styles.currencyOptionName}>{c.name}</Text>
-                              </View>
-                            </View>
-                            {isSelected && <Ionicons name="checkmark" size={20} color={Colors.light.tint} />}
-                          </Pressable>
-                        );
-                      })}
-                    </>
+                <View style={styles.currencySearchRow}>
+                  <Feather name="search" size={14} color={Colors.light.gray300} />
+                  <TextInput
+                    style={styles.currencySearchInput}
+                    value={currencySearch}
+                    onChangeText={(v) => {
+                      setCurrencySearch(v);
+                      if (!showCurrencyList && v.length > 0) setShowCurrencyList(true);
+                    }}
+                    onSubmitEditing={() => {
+                      setShowCurrencyList(false);
+                      setCurrencySearch("");
+                    }}
+                    placeholder="Search to change..."
+                    placeholderTextColor={Colors.light.gray300}
+                    returnKeyType="done"
+                  />
+                  {currencySearch.length > 0 && (
+                    <Pressable onPress={() => { setCurrencySearch(""); setShowCurrencyList(false); }}>
+                      <Feather name="x" size={16} color={Colors.light.gray300} />
+                    </Pressable>
                   )}
-                  {currencySearch.length > 0 && filteredCurrencies.map((c) => {
+                </View>
+              </View>
+              {showCurrencyList && currencySearch.length > 0 && (
+                <View>
+                  {filteredCurrencies.map((c) => {
                     const isSelected = editCurrency === c.symbol;
                     return (
                       <Pressable
@@ -454,6 +430,7 @@ export default function SettingsScreen() {
                         onPress={() => {
                           setEditCurrency(c.symbol);
                           setShowCurrencyList(false);
+                          setCurrencySearch("");
                         }}
                       >
                         <View style={styles.currencyOptionInfo}>
@@ -467,7 +444,7 @@ export default function SettingsScreen() {
                       </Pressable>
                     );
                   })}
-                  {currencySearch.length > 0 && filteredCurrencies.length === 0 && (
+                  {filteredCurrencies.length === 0 && (
                     <View style={styles.noResultsHint}>
                       <Text style={styles.noResultsText}>No matching currencies found</Text>
                     </View>
@@ -1740,30 +1717,37 @@ const styles = StyleSheet.create({
     color: Colors.light.textSecondary,
     flex: 1,
   },
-  currencyPickerBtn: {
+  currencyInlineWrap: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: Colors.light.inputBg,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    gap: 10,
     marginBottom: 4,
   },
-  currencyPickerBtnText: {
-    fontSize: 15,
-    fontFamily: "DMSans_500Medium",
-    color: Colors.light.text,
+  currencyInlineLabel: {
+    fontSize: 16,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.tint,
+    backgroundColor: Colors.light.emeraldMuted,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    overflow: "hidden" as const,
   },
-  currencySectionLabel: {
-    fontSize: 12,
-    fontFamily: "DMSans_600SemiBold",
-    color: Colors.light.textSecondary,
-    textTransform: "uppercase" as const,
-    letterSpacing: 1,
-    marginTop: 16,
-    marginBottom: 8,
-    paddingHorizontal: 4,
+  currencySearchRow: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: Colors.light.inputBg,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  currencySearchInput: {
+    flex: 1,
+    fontSize: 14,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.text,
   },
   currencyOption: {
     flexDirection: "row",
