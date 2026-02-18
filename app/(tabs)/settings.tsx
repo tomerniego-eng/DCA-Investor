@@ -151,52 +151,57 @@ export default function SettingsScreen() {
   };
 
   const saveHoldings = async () => {
-    const parsed: ActualHoldings = {} as ActualHoldings;
-    assetClasses.forEach((c) => {
-      parsed[c.key] = parseFloat(editHoldingsStr[c.key]) || 0;
-    });
+    Keyboard.dismiss();
+    try {
+      const parsed: ActualHoldings = {} as ActualHoldings;
+      assetClasses.forEach((c) => {
+        parsed[c.key] = parseFloat(editHoldingsStr[c.key]) || 0;
+      });
 
-    const reverseMap: Record<string, SecurityType[]> = {};
-    for (const [secType, assetKey] of Object.entries(SECURITY_TYPE_ASSET_CLASS_MAP)) {
-      if (!reverseMap[assetKey]) reverseMap[assetKey] = [];
-      reverseMap[assetKey].push(secType as SecurityType);
-    }
-
-    const discrepancies: { label: string; assetKey: string; newVal: number; tickerSum: number; tickerCount: number }[] = [];
-    const autoSyncUpdates: { id: string; allocation: number }[] = [];
-
-    for (const cls of assetClasses) {
-      const assetKey = cls.key;
-      const newVal = parsed[assetKey] || 0;
-
-      if (ASSET_CLASSES_WITHOUT_TICKERS.has(assetKey)) continue;
-
-      const secTypes = reverseMap[assetKey] || [];
-      const matchingTickers = tickers.filter((t) => secTypes.includes(t.securityType || "other"));
-      const tickerSum = matchingTickers.reduce((s, t) => s + t.allocation, 0);
-
-      if (Math.abs(newVal - tickerSum) < 0.02) continue;
-
-      if (matchingTickers.length === 0) continue;
-
-      if (matchingTickers.length === 1) {
-        autoSyncUpdates.push({ id: matchingTickers[0].id, allocation: newVal });
-      } else {
-        discrepancies.push({ label: cls.label, assetKey, newVal, tickerSum, tickerCount: matchingTickers.length });
+      const reverseMap: Record<string, SecurityType[]> = {};
+      for (const [secType, assetKey] of Object.entries(SECURITY_TYPE_ASSET_CLASS_MAP)) {
+        if (!reverseMap[assetKey]) reverseMap[assetKey] = [];
+        reverseMap[assetKey].push(secType as SecurityType);
       }
-    }
 
-    if (discrepancies.length > 0) {
-      setHoldingsMismatchInfo({ parsed, autoSyncUpdates, discrepancies });
-      return;
-    }
+      const discrepancies: { label: string; assetKey: string; newVal: number; tickerSum: number; tickerCount: number }[] = [];
+      const autoSyncUpdates: { id: string; allocation: number }[] = [];
 
-    await setActualHoldings(parsed);
-    if (autoSyncUpdates.length > 0) {
-      await updateTickerAllocations(autoSyncUpdates);
+      for (const cls of assetClasses) {
+        const assetKey = cls.key;
+        const newVal = parsed[assetKey] || 0;
+
+        if (ASSET_CLASSES_WITHOUT_TICKERS.has(assetKey)) continue;
+
+        const secTypes = reverseMap[assetKey] || [];
+        const matchingTickers = tickers.filter((t) => secTypes.includes(t.securityType || "other"));
+        if (matchingTickers.length === 0) continue;
+
+        const tickerSum = matchingTickers.reduce((s, t) => s + t.allocation, 0);
+        if (Math.abs(newVal - tickerSum) < 0.02) continue;
+
+        if (matchingTickers.length === 1) {
+          autoSyncUpdates.push({ id: matchingTickers[0].id, allocation: newVal });
+        } else {
+          discrepancies.push({ label: cls.label, assetKey, newVal, tickerSum, tickerCount: matchingTickers.length });
+        }
+      }
+
+      if (discrepancies.length > 0) {
+        setHoldingsMismatchInfo({ parsed, autoSyncUpdates, discrepancies });
+        return;
+      }
+
+      await setActualHoldings(parsed);
+      if (autoSyncUpdates.length > 0) {
+        await updateTickerAllocations(autoSyncUpdates);
+      }
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setShowEditHoldings(false);
+    } catch (e) {
+      console.error("saveHoldings error:", e);
+      Alert.alert("Error", "Failed to save holdings. Please try again.");
     }
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setShowEditHoldings(false);
   };
 
   const actualPercentages = totalHoldings > 0
@@ -774,7 +779,7 @@ export default function SettingsScreen() {
                     <Text style={styles.addAssetBtnText}>Add Class</Text>
                   </Pressable>
                 </View>
-                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: 20 }}>
                   {assetClasses.map((c) => {
                     const key = c.key;
                     return (
