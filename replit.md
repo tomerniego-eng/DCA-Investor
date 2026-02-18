@@ -4,9 +4,13 @@
 SteadyFolio is a mobile app for defensive investors to manage dollar-cost averaging (DCA) investment strategies, track target capital allocations across asset classes, and maintain spending budgets. Built with Expo/React Native.
 
 ## Recent Changes
-- 2026-02-17: Ticker allocation changed from percentages to dollar amounts (smooth decimal input with string state, onBlur save); budget categories made optional (save allowed <=100%); frequency labels added to budget overview; "Update Holdings" renamed to "Holdings"; expense category deletion fixed (functional updater); Bank Account migration added for existing users; dashboard ticker chips show dollar amounts; DCA schedule modal keyboard handling improved
-- 2026-02-17: Expanded ticker database to 1054 tickers across 22 global exchanges (NYSE, NASDAQ, ASX, TSX, LSE, HKEX, JPX, Euronext, XETRA, SGX, NZX, BSE, KRX, TWSE, SSE, B3, JSE, SIX, OMX, ETFs, Crypto) with exchange picker in add-ticker modal; fixed holdings input for smooth decimal entry (string state, decimal-pad keyboard, auto-clear zeros)
-- 2026-02-17: Added Bank Account asset class (7 total), expanded ticker list to 68 (ASX, TSX, LSE), notification settings, customizable budget categories, dashboard instruction card, improved search UX
+- 2026-02-18: Dynamic asset classes - users can add from 30+ searchable options or create custom classes; "Bank Account" renamed to "Cash (Savings)" with description distinguishing from HISA; asset classes stored as AssetClassDef[] with key/label/color/description
+- 2026-02-18: Searchable broker database (80+ brokers across Australia, US, Canada, UK, Europe, Asia, Crypto) with region filters in onboarding and settings
+- 2026-02-18: Budget restructure - BudgetConfig with expenditure mode (% of income or fixed), discretionary/non-discretionary percentage split; spending categories grouped by type
+- 2026-02-18: Enhanced notifications - DCA reminders (30min to 1 week), rebalance alerts (3-20% threshold), budget alerts (70-95% threshold)
+- 2026-02-18: Rebalancing calculations - dashboard and settings show dollar amounts needed to rebalance (+$X/-$X) alongside percentage deviation; AllocationBar shows compact deviation
+- 2026-02-17: Ticker allocation changed from percentages to dollar amounts; budget categories made optional; frequency labels; DCA schedule improvements
+- 2026-02-17: Expanded ticker database to 1054 tickers across 22 global exchanges
 - 2026-02-17: Initial build with onboarding, dashboard, DCA investing, budget tracking, and settings screens
 
 ## Architecture
@@ -29,9 +33,12 @@ SteadyFolio is a mobile app for defensive investors to manage dollar-cost averag
 - `components/AllocationBar.tsx` - Target vs actual allocation bar
 
 ## Features
-- Target capital allocation across 7 asset classes (Bank Account, HISA, Bonds, Stocks, Crypto, Real Estate, Commodities)
-- DCA schedule management with ticker selection and allocation splits
-- Spending budget tracker with category breakdowns
+- Dynamic asset classes: 7 defaults (Cash (Savings), HISA, Bonds, Stocks, Crypto, Real Estate, Commodities) + 23 searchable extras + custom creation
+- Searchable broker database: 80+ brokers across 8 regions with search and filter
+- DCA schedule management with ticker selection and allocation splits (dollar amounts)
+- Budget tracking: expenditure mode (% of income or fixed), discretionary/non-discretionary split, category grouping
+- Rebalancing calculations: +$X/-$X dollar amounts and percentage deviation per asset class
+- Enhanced notifications: DCA reminders (30min-1wk), rebalance alerts (3-20%), budget alerts (70-95%)
 - Manual holdings entry for tracking actual vs target allocation
 - Investment history log
 - Onboarding flow for first-time setup
