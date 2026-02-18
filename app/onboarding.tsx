@@ -208,8 +208,8 @@ export default function OnboardingScreen() {
               <TextInput
                 style={styles.incomeInput}
                 value={income}
-                onChangeText={setIncome}
-                placeholder="5,000"
+                onChangeText={(v) => setIncome(v.replace(/[^0-9.]/g, ""))}
+                placeholder="5000"
                 placeholderTextColor={Colors.light.gray300}
                 keyboardType="numeric"
               />
