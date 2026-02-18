@@ -533,6 +533,52 @@ export const BROKERAGES = [
   "Interactive Brokers", "Wealthsimple", "Questrade", "Other",
 ];
 
+// ─── Security Type → Asset Class Mapping ────────────────────────────────────
+
+export const SECURITY_TYPE_ASSET_CLASS_MAP: Record<SecurityType, string> = {
+  stock: "stocks",
+  etf: "stocks",
+  crypto: "crypto",
+  bond: "bonds",
+  commodity: "commodities",
+  reit: "realEstate",
+  other: "",
+};
+
+export function computeHoldingsFromTickers(
+  tickerList: Ticker[],
+  currentHoldings: ActualHoldings,
+  classes: AssetClassDef[]
+): ActualHoldings {
+  const secTypeTotals: Partial<Record<SecurityType, number>> = {};
+  tickerList.forEach((t) => {
+    const st = t.securityType || "other";
+    secTypeTotals[st] = (secTypeTotals[st] || 0) + t.allocation;
+  });
+
+  const updated = { ...currentHoldings };
+  const classKeys = classes.map((c) => c.key);
+
+  Object.entries(SECURITY_TYPE_ASSET_CLASS_MAP).forEach(([secType, assetKey]) => {
+    if (assetKey && classKeys.includes(assetKey)) {
+      const total = secTypeTotals[secType as SecurityType] || 0;
+      updated[assetKey] = total;
+    }
+  });
+
+  const etfAssetKey = classKeys.includes("etfs") ? "etfs" : null;
+  if (etfAssetKey) {
+    const etfTotal = secTypeTotals["etf"] || 0;
+    updated["etfs"] = etfTotal;
+    const stockOnlyTotal = secTypeTotals["stock"] || 0;
+    if (classKeys.includes("stocks")) {
+      updated["stocks"] = stockOnlyTotal;
+    }
+  }
+
+  return updated;
+}
+
 // ─── Derived Lookups ─────────────────────────────────────────────────────────
 
 export const ASSET_CLASS_LABELS: Record<string, string> = Object.fromEntries(
