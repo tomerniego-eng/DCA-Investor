@@ -41,17 +41,32 @@ export interface UserProfile {
   currency: string;
 }
 
-// ─── Currencies (sorted by region/importance) ────────────────────────────────
+// ─── Currencies ─────────────────────────────────────────────────────────────
 
-export const CURRENCIES = [
-  // North America
+export interface CurrencyDef {
+  symbol: string;
+  code: string;
+  name: string;
+}
+
+export const MAIN_CURRENCIES: CurrencyDef[] = [
+  { symbol: "A$", code: "AUD", name: "Australian Dollar" },
   { symbol: "$", code: "USD", name: "US Dollar" },
-  { symbol: "C$", code: "CAD", name: "Canadian Dollar" },
-  { symbol: "MX$", code: "MXN", name: "Mexican Peso" },
-  // Europe
   { symbol: "\u20AC", code: "EUR", name: "Euro" },
   { symbol: "\u00A3", code: "GBP", name: "British Pound" },
+  { symbol: "C$", code: "CAD", name: "Canadian Dollar" },
+  { symbol: "\u00A5", code: "JPY", name: "Japanese Yen" },
+  { symbol: "NZ$", code: "NZD", name: "New Zealand Dollar" },
   { symbol: "CHF", code: "CHF", name: "Swiss Franc" },
+  { symbol: "S$", code: "SGD", name: "Singapore Dollar" },
+  { symbol: "HK$", code: "HKD", name: "Hong Kong Dollar" },
+  { symbol: "\u20B9", code: "INR", name: "Indian Rupee" },
+  { symbol: "\u00A5", code: "CNY", name: "Chinese Yuan" },
+];
+
+export const ALL_CURRENCIES: CurrencyDef[] = [
+  ...MAIN_CURRENCIES,
+  { symbol: "MX$", code: "MXN", name: "Mexican Peso" },
   { symbol: "kr", code: "SEK", name: "Swedish Krona" },
   { symbol: "kr", code: "NOK", name: "Norwegian Krone" },
   { symbol: "kr", code: "DKK", name: "Danish Krone" },
@@ -63,16 +78,8 @@ export const CURRENCIES = [
   { symbol: "kn", code: "HRK", name: "Croatian Kuna" },
   { symbol: "\u20BD", code: "RUB", name: "Russian Ruble" },
   { symbol: "\u20B4", code: "UAH", name: "Ukrainian Hryvnia" },
-  // Asia-Pacific
-  { symbol: "\u00A5", code: "JPY", name: "Japanese Yen" },
-  { symbol: "\u00A5", code: "CNY", name: "Chinese Yuan" },
   { symbol: "\u20A9", code: "KRW", name: "Korean Won" },
   { symbol: "NT$", code: "TWD", name: "Taiwanese Dollar" },
-  { symbol: "S$", code: "SGD", name: "Singapore Dollar" },
-  { symbol: "HK$", code: "HKD", name: "Hong Kong Dollar" },
-  { symbol: "A$", code: "AUD", name: "Australian Dollar" },
-  { symbol: "NZ$", code: "NZD", name: "New Zealand Dollar" },
-  { symbol: "\u20B9", code: "INR", name: "Indian Rupee" },
   { symbol: "\u20B1", code: "PHP", name: "Philippine Peso" },
   { symbol: "\u0E3F", code: "THB", name: "Thai Baht" },
   { symbol: "RM", code: "MYR", name: "Malaysian Ringgit" },
@@ -80,7 +87,6 @@ export const CURRENCIES = [
   { symbol: "\u20AB", code: "VND", name: "Vietnamese Dong" },
   { symbol: "\u20A8", code: "PKR", name: "Pakistani Rupee" },
   { symbol: "\u09F3", code: "BDT", name: "Bangladeshi Taka" },
-  // Middle East
   { symbol: "\u062F.\u0625", code: "AED", name: "UAE Dirham" },
   { symbol: "\uFDFC", code: "SAR", name: "Saudi Riyal" },
   { symbol: "\uFDFC", code: "QAR", name: "Qatari Riyal" },
@@ -89,18 +95,26 @@ export const CURRENCIES = [
   { symbol: "\uFDFC", code: "OMR", name: "Omani Rial" },
   { symbol: "\u20AA", code: "ILS", name: "Israeli Shekel" },
   { symbol: "\u20BA", code: "TRY", name: "Turkish Lira" },
-  // South America
   { symbol: "R$", code: "BRL", name: "Brazilian Real" },
   { symbol: "COL$", code: "COP", name: "Colombian Peso" },
   { symbol: "CL$", code: "CLP", name: "Chilean Peso" },
   { symbol: "S/", code: "PEN", name: "Peruvian Sol" },
   { symbol: "AR$", code: "ARS", name: "Argentine Peso" },
-  // Africa
   { symbol: "R", code: "ZAR", name: "South African Rand" },
   { symbol: "E\u00A3", code: "EGP", name: "Egyptian Pound" },
   { symbol: "\u20A6", code: "NGN", name: "Nigerian Naira" },
   { symbol: "KSh", code: "KES", name: "Kenyan Shilling" },
 ];
+
+export const CURRENCIES = ALL_CURRENCIES;
+
+export function searchCurrencies(query: string): CurrencyDef[] {
+  if (!query) return MAIN_CURRENCIES;
+  const q = query.toLowerCase();
+  return ALL_CURRENCIES.filter(
+    (c) => c.code.toLowerCase().includes(q) || c.name.toLowerCase().includes(q) || c.symbol.includes(q)
+  );
+}
 
 // ─── Asset Classes ───────────────────────────────────────────────────────────
 
@@ -208,17 +222,46 @@ export function buildDefaultHoldings(classes: AssetClassDef[]): ActualHoldings {
 
 // ─── Tickers ─────────────────────────────────────────────────────────────────
 
+export type SecurityType = "stock" | "etf" | "crypto" | "bond" | "commodity" | "reit" | "other";
+
+export const SECURITY_TYPE_LABELS: Record<SecurityType, string> = {
+  stock: "Stock",
+  etf: "ETF",
+  crypto: "Crypto",
+  bond: "Bond",
+  commodity: "Commodity",
+  reit: "REIT",
+  other: "Other",
+};
+
+export function inferSecurityType(symbol: string, exchange: string): SecurityType {
+  if (exchange === "CRYPTO") return "crypto";
+  if (exchange === "FIXED_INCOME") return "bond";
+  if (exchange === "ETF") return "etf";
+  const s = symbol.toUpperCase();
+  if (s.includes("REIT") || s.includes("VNQ") || s.includes("IYR")) return "reit";
+  return "stock";
+}
+
 export interface Ticker {
   id: string;
   symbol: string;
   name: string;
   allocation: number;
-  category?: "stocks" | "crypto" | "bonds" | "other";
+  securityType: SecurityType;
+  exchange?: string;
 }
 
 // ─── DCA Schedules ───────────────────────────────────────────────────────────
 
 export type DCAFrequency = "weekly" | "biweekly" | "monthly" | "quarterly";
+
+export interface DCATickerAllocation {
+  tickerId: string;
+  symbol: string;
+  mode: "fixed" | "percentage";
+  value: number;
+}
 
 export interface DCASchedule {
   id: string;
@@ -230,14 +273,19 @@ export interface DCASchedule {
   timeMinute: number;
   active: boolean;
   createdAt: string;
+  tickerAllocations?: DCATickerAllocation[];
 }
 
 // ─── Spending ────────────────────────────────────────────────────────────────
+
+export type BudgetAmountMode = "percentage" | "fixed";
 
 export interface SpendingCategory {
   id: string;
   name: string;
   percentage: number;
+  fixedAmount?: number;
+  amountMode?: BudgetAmountMode;
   type: "discretionary" | "non-discretionary";
 }
 
@@ -316,9 +364,12 @@ export interface SpendingLogEntry {
 
 // ─── Notification Settings ───────────────────────────────────────────────────
 
+export type ReminderUnit = "minutes" | "hours" | "days" | "weeks";
+
 export interface NotificationSettings {
   dcaReminders: boolean;
-  reminderHoursBefore: number;
+  reminderValue: number;
+  reminderUnit: ReminderUnit;
   budgetAlerts: boolean;
   budgetAlertThreshold: number;
   rebalanceAlerts: boolean;
@@ -327,19 +378,30 @@ export interface NotificationSettings {
 
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   dcaReminders: true,
-  reminderHoursBefore: 24,
+  reminderValue: 1,
+  reminderUnit: "days",
   budgetAlerts: false,
   budgetAlertThreshold: 80,
   rebalanceAlerts: false,
   rebalanceThreshold: 10,
 };
 
-export const DCA_REMINDER_OPTIONS = [
-  { label: "1 hour", value: 1 },
-  { label: "1 day", value: 24 },
-  { label: "3 days", value: 72 },
-  { label: "1 week", value: 168 },
+export const DCA_REMINDER_OPTIONS: { label: string; value: number; unit: ReminderUnit }[] = [
+  { label: "30 min", value: 30, unit: "minutes" },
+  { label: "1 hour", value: 1, unit: "hours" },
+  { label: "6 hours", value: 6, unit: "hours" },
+  { label: "1 day", value: 1, unit: "days" },
+  { label: "3 days", value: 3, unit: "days" },
+  { label: "1 week", value: 1, unit: "weeks" },
 ];
+
+export function formatReminderLabel(value: number, unit: ReminderUnit): string {
+  if (value === 1) {
+    const singular: Record<ReminderUnit, string> = { minutes: "minute", hours: "hour", days: "day", weeks: "week" };
+    return `1 ${singular[unit]}`;
+  }
+  return `${value} ${unit}`;
+}
 
 export const REBALANCE_THRESHOLD_OPTIONS = [
   { label: "3%", value: 3 },

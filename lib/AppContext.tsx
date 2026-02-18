@@ -6,6 +6,8 @@ import {
   ActualHoldings,
   AssetClassDef,
   Ticker,
+  SecurityType,
+  inferSecurityType,
   DCASchedule,
   SpendingCategory,
   InvestmentLogEntry,
@@ -37,7 +39,7 @@ interface AppContextValue {
   allocation: AssetAllocation;
   setAllocation: (a: AssetAllocation) => Promise<void>;
   tickers: Ticker[];
-  addTicker: (symbol: string, name: string) => Promise<void>;
+  addTicker: (symbol: string, name: string, exchange?: string, securityType?: SecurityType) => Promise<void>;
   removeTicker: (id: string) => Promise<void>;
   updateTickerAllocations: (updates: { id: string; allocation: number }[]) => Promise<void>;
   dcaSchedules: DCASchedule[];
@@ -131,7 +133,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await AppStorage.setActualHoldings(mergedHoldings);
       }
 
-      setTickersState(ti);
+      const migratedTickers = ti.map((t: any) => ({
+        ...t,
+        securityType: t.securityType || t.category || inferSecurityType(t.symbol, t.exchange || ""),
+      }));
+      if (JSON.stringify(migratedTickers) !== JSON.stringify(ti)) {
+        await AppStorage.setTickers(migratedTickers);
+      }
+      setTickersState(migratedTickers);
       setDCASchedulesState(ds);
 
       const migratedBudget = sb.map((c: any) => ({
@@ -140,8 +149,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }));
       setSpendingBudgetState(migratedBudget);
 
-      const mergedNotif = { ...DEFAULT_NOTIFICATION_SETTINGS, ...ns };
-      setNotificationSettingsState(mergedNotif);
+      const migratedNotif: any = { ...DEFAULT_NOTIFICATION_SETTINGS, ...ns };
+      if (migratedNotif.reminderHoursBefore !== undefined && migratedNotif.reminderValue === undefined) {
+        const hrs = migratedNotif.reminderHoursBefore;
+        if (hrs >= 168) { migratedNotif.reminderValue = Math.round(hrs / 168); migratedNotif.reminderUnit = "weeks"; }
+        else if (hrs >= 24) { migratedNotif.reminderValue = Math.round(hrs / 24); migratedNotif.reminderUnit = "days"; }
+        else if (hrs >= 1) { migratedNotif.reminderValue = hrs; migratedNotif.reminderUnit = "hours"; }
+        else { migratedNotif.reminderValue = Math.round(hrs * 60); migratedNotif.reminderUnit = "minutes"; }
+        delete migratedNotif.reminderHoursBefore;
+        await AppStorage.setNotificationSettings(migratedNotif);
+      }
+      setNotificationSettingsState(migratedNotif);
 
       setBudgetConfigState(bc || DEFAULT_BUDGET_CONFIG);
       setInvestmentLogState(il);
@@ -203,12 +221,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await AppStorage.setAllocation(a);
   }, []);
 
-  const addTicker = useCallback(async (symbol: string, name: string) => {
+  const addTicker = useCallback(async (symbol: string, name: string, exchange?: string, secType?: SecurityType) => {
     const newTicker: Ticker = {
       id: Crypto.randomUUID(),
       symbol: symbol.toUpperCase(),
       name,
       allocation: 0,
+      securityType: secType || inferSecurityType(symbol, exchange || ""),
+      exchange: exchange || undefined,
     };
     const updated = [...tickers, newTicker];
     setTickersState(updated);
