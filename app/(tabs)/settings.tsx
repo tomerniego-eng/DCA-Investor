@@ -10,6 +10,7 @@ import {
   Alert,
   Platform,
   Keyboard,
+  KeyboardAvoidingView,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons, Feather } from "@expo/vector-icons";
@@ -34,6 +35,13 @@ import {
   BUDGET_ALERT_OPTIONS,
   DEFAULT_ASSET_CLASSES,
   INCOME_FREQUENCY_OPTIONS,
+  ASSET_CLASS_DATABASE,
+  MAIN_CURRENCIES,
+  ALL_CURRENCIES,
+  searchCurrencies,
+  CurrencyDef,
+  formatReminderLabel,
+  ReminderUnit,
 } from "@/lib/storage";
 
 const DEFAULT_KEYS = DEFAULT_ASSET_CLASSES.map((c) => c.key);
@@ -66,8 +74,6 @@ export default function SettingsScreen() {
   const [addClassMode, setAddClassMode] = useState(false);
   const [holdingsAddClassMode, setHoldingsAddClassMode] = useState(false);
   const [editNotifSettings, setEditNotifSettings] = useState<NotificationSettings>({ ...notificationSettings });
-  const [showCustomReminder, setShowCustomReminder] = useState(false);
-  const [customReminderValue, setCustomReminderValue] = useState("");
   const [showCustomRebalance, setShowCustomRebalance] = useState(false);
   const [customRebalanceValue, setCustomRebalanceValue] = useState("");
 
@@ -81,6 +87,8 @@ export default function SettingsScreen() {
   const [brokerSearch, setBrokerSearch] = useState("");
   const [brokerRegion, setBrokerRegion] = useState("All");
   const [assetClassSearch, setAssetClassSearch] = useState("");
+  const [currencySearch, setCurrencySearch] = useState("");
+  const [showCurrencyPicker, setShowCurrencyPicker] = useState(false);
 
   const curr = profile?.currency || "$";
   const allocTotal = Object.values(editAlloc).reduce((s, v) => s + v, 0);
@@ -98,9 +106,20 @@ export default function SettingsScreen() {
   );
 
   const filteredAssetClasses = useMemo(
-    () => (assetClassSearch.length > 0 ? searchAssetClasses(assetClassSearch, existingAssetKeys) : []),
+    () => {
+      if (assetClassSearch.length > 0) return searchAssetClasses(assetClassSearch, existingAssetKeys);
+      const combined = [...DEFAULT_ASSET_CLASSES, ...ASSET_CLASS_DATABASE];
+      return combined.filter((a) => !existingAssetKeys.includes(a.key));
+    },
     [assetClassSearch, existingAssetKeys]
   );
+
+  const filteredCurrencies = useMemo(
+    () => searchCurrencies(currencySearch),
+    [currencySearch]
+  );
+
+  const mainCurrencyCodes = useMemo(() => MAIN_CURRENCIES.map(c => c.code), []);
 
   const saveProfile = async () => {
     await setProfile({
@@ -155,7 +174,6 @@ export default function SettingsScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
 
-  const isCustomReminder = editNotifSettings.reminderHoursBefore > 0 && !DCA_REMINDER_OPTIONS.find(o => o.value === editNotifSettings.reminderHoursBefore);
   const isCustomRebalance = editNotifSettings.rebalanceThreshold > 0 && !REBALANCE_THRESHOLD_OPTIONS.find(o => o.value === editNotifSettings.rebalanceThreshold);
 
   const handleRemoveAssetClass = async (key: string) => {
@@ -330,7 +348,7 @@ export default function SettingsScreen() {
         )}
 
         <View style={styles.aboutCard}>
-          <Text style={styles.aboutTitle}>SteadyFolio</Text>
+          <Text style={styles.aboutTitle}>Folio</Text>
           <Text style={styles.aboutDesc}>
             A defensive investor's companion for tracking DCA strategies, asset allocations, and spending budgets.
           </Text>
@@ -349,18 +367,18 @@ export default function SettingsScreen() {
             </View>
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               <Text style={styles.fieldLabel}>Currency</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.currencyScroll}>
-                {CURRENCIES.map((c) => (
-                  <Pressable
-                    key={c.code}
-                    style={[styles.currencyChip, editCurrency === c.symbol && styles.currencyChipActive]}
-                    onPress={() => setEditCurrency(c.symbol)}
-                  >
-                    <Text style={[styles.currencyChipSymbol, editCurrency === c.symbol && styles.currencyChipSymbolActive]}>{c.symbol}</Text>
-                    <Text style={[styles.currencyChipCode, editCurrency === c.symbol && styles.currencyChipCodeActive]}>{c.code}</Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
+              <Pressable
+                style={styles.currencyPickerBtn}
+                onPress={() => {
+                  setCurrencySearch("");
+                  setShowCurrencyPicker(true);
+                }}
+              >
+                <Text style={styles.currencyPickerBtnText}>
+                  {editCurrency} {ALL_CURRENCIES.find(c => c.symbol === editCurrency)?.code || ""} - {ALL_CURRENCIES.find(c => c.symbol === editCurrency)?.name || "Select currency"}
+                </Text>
+                <Feather name="chevron-right" size={16} color={Colors.light.gray300} />
+              </Pressable>
 
               <Text style={styles.fieldLabel}>Typical Take-Home Pay</Text>
               <View style={styles.amountRow}>
@@ -605,9 +623,9 @@ export default function SettingsScreen() {
                       <Feather name="plus-circle" size={20} color={Colors.light.tint} />
                     </Pressable>
                   ))}
-                  {assetClassSearch.length > 0 && filteredAssetClasses.length === 0 && (
+                  {filteredAssetClasses.length === 0 && (
                     <View style={styles.noResultsHint}>
-                      <Text style={styles.noResultsText}>No matching asset classes found</Text>
+                      <Text style={styles.noResultsText}>No matching asset classes</Text>
                     </View>
                   )}
                 </ScrollView>
@@ -730,9 +748,9 @@ export default function SettingsScreen() {
                       <Feather name="plus-circle" size={20} color={Colors.light.tint} />
                     </Pressable>
                   ))}
-                  {assetClassSearch.length > 0 && filteredAssetClasses.length === 0 && (
+                  {filteredAssetClasses.length === 0 && (
                     <View style={styles.noResultsHint}>
-                      <Text style={styles.noResultsText}>No matching asset classes found</Text>
+                      <Text style={styles.noResultsText}>No matching asset classes</Text>
                     </View>
                   )}
                 </ScrollView>
@@ -787,61 +805,35 @@ export default function SettingsScreen() {
                 <View style={styles.notifChipsSection}>
                   <Text style={styles.notifChipsLabel}>Remind me</Text>
                   <View style={styles.notifChipsRow}>
-                    {DCA_REMINDER_OPTIONS.map((opt) => (
-                      <Pressable
-                        key={opt.value}
-                        style={[
-                          styles.notifChip,
-                          editNotifSettings.reminderHoursBefore === opt.value && styles.notifChipActive,
-                        ]}
-                        onPress={() => {
-                          setEditNotifSettings((prev) => ({
-                            ...prev,
-                            reminderHoursBefore: opt.value,
-                          }));
-                          setShowCustomReminder(false);
-                        }}
-                      >
-                        <Text
+                    {DCA_REMINDER_OPTIONS.map((opt) => {
+                      const isActive = editNotifSettings.reminderValue === opt.value && editNotifSettings.reminderUnit === opt.unit;
+                      return (
+                        <Pressable
+                          key={`${opt.value}-${opt.unit}`}
                           style={[
-                            styles.notifChipText,
-                            editNotifSettings.reminderHoursBefore === opt.value && styles.notifChipTextActive,
+                            styles.notifChip,
+                            isActive && styles.notifChipActive,
                           ]}
+                          onPress={() => {
+                            setEditNotifSettings((prev) => ({
+                              ...prev,
+                              reminderValue: opt.value,
+                              reminderUnit: opt.unit,
+                            }));
+                          }}
                         >
-                          {opt.label}
-                        </Text>
-                      </Pressable>
-                    ))}
-                    <Pressable
-                      style={[styles.notifChip, isCustomReminder && styles.notifChipActive]}
-                      onPress={() => setShowCustomReminder(!showCustomReminder)}
-                    >
-                      <Text style={[styles.notifChipText, isCustomReminder && styles.notifChipTextActive]}>
-                        {isCustomReminder ? `${editNotifSettings.reminderHoursBefore}h` : "Custom"}
-                      </Text>
-                    </Pressable>
+                          <Text
+                            style={[
+                              styles.notifChipText,
+                              isActive && styles.notifChipTextActive,
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
                   </View>
-                  {showCustomReminder && (
-                    <View style={styles.customInputRow}>
-                      <TextInput
-                        style={styles.customInput}
-                        value={customReminderValue}
-                        onChangeText={setCustomReminderValue}
-                        placeholder="Hours"
-                        placeholderTextColor={Colors.light.gray300}
-                        keyboardType="numeric"
-                      />
-                      <Text style={styles.customInputLabel}>hours before</Text>
-                      <Pressable onPress={() => {
-                        const v = parseFloat(customReminderValue) || 1;
-                        setEditNotifSettings(prev => ({...prev, reminderHoursBefore: v}));
-                        setShowCustomReminder(false);
-                        Keyboard.dismiss();
-                      }}>
-                        <Ionicons name="checkmark-circle" size={24} color={Colors.light.tint} />
-                      </Pressable>
-                    </View>
-                  )}
                 </View>
               )}
 
@@ -1013,6 +1005,120 @@ export default function SettingsScreen() {
               </Pressable>
             </ScrollView>
           </View>
+        </View>
+      </Modal>
+
+      <Modal visible={showCurrencyPicker} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            style={styles.currencyModalContainer}
+            keyboardVerticalOffset={0}
+          >
+            <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>Select Currency</Text>
+                <Pressable onPress={() => setShowCurrencyPicker(false)}>
+                  <Feather name="x" size={24} color={Colors.light.text} />
+                </Pressable>
+              </View>
+              <View style={styles.brokerSearchRow}>
+                <Feather name="search" size={16} color={Colors.light.gray300} />
+                <TextInput
+                  style={styles.brokerSearchInput}
+                  value={currencySearch}
+                  onChangeText={setCurrencySearch}
+                  placeholder="Search currencies..."
+                  placeholderTextColor={Colors.light.gray300}
+                  autoFocus
+                />
+                {currencySearch.length > 0 && (
+                  <Pressable onPress={() => setCurrencySearch("")}>
+                    <Feather name="x" size={16} color={Colors.light.gray300} />
+                  </Pressable>
+                )}
+              </View>
+              <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                {currencySearch.length === 0 && (
+                  <>
+                    <Text style={styles.currencySectionLabel}>Popular</Text>
+                    {MAIN_CURRENCIES.map((c) => {
+                      const isSelected = editCurrency === c.symbol;
+                      return (
+                        <Pressable
+                          key={c.code}
+                          style={[styles.currencyOption, isSelected && styles.currencyOptionActive]}
+                          onPress={() => {
+                            setEditCurrency(c.symbol);
+                            setShowCurrencyPicker(false);
+                          }}
+                        >
+                          <View style={styles.currencyOptionInfo}>
+                            <Text style={[styles.currencyOptionSymbol, isSelected && styles.currencyOptionSymbolActive]}>{c.symbol}</Text>
+                            <View>
+                              <Text style={[styles.currencyOptionCode, isSelected && styles.currencyOptionCodeActive]}>{c.code}</Text>
+                              <Text style={styles.currencyOptionName}>{c.name}</Text>
+                            </View>
+                          </View>
+                          {isSelected && <Ionicons name="checkmark" size={20} color={Colors.light.tint} />}
+                        </Pressable>
+                      );
+                    })}
+                    <Text style={styles.currencySectionLabel}>All Currencies</Text>
+                    {ALL_CURRENCIES.filter(c => !mainCurrencyCodes.includes(c.code)).map((c) => {
+                      const isSelected = editCurrency === c.symbol;
+                      return (
+                        <Pressable
+                          key={c.code}
+                          style={[styles.currencyOption, isSelected && styles.currencyOptionActive]}
+                          onPress={() => {
+                            setEditCurrency(c.symbol);
+                            setShowCurrencyPicker(false);
+                          }}
+                        >
+                          <View style={styles.currencyOptionInfo}>
+                            <Text style={[styles.currencyOptionSymbol, isSelected && styles.currencyOptionSymbolActive]}>{c.symbol}</Text>
+                            <View>
+                              <Text style={[styles.currencyOptionCode, isSelected && styles.currencyOptionCodeActive]}>{c.code}</Text>
+                              <Text style={styles.currencyOptionName}>{c.name}</Text>
+                            </View>
+                          </View>
+                          {isSelected && <Ionicons name="checkmark" size={20} color={Colors.light.tint} />}
+                        </Pressable>
+                      );
+                    })}
+                  </>
+                )}
+                {currencySearch.length > 0 && filteredCurrencies.map((c) => {
+                  const isSelected = editCurrency === c.symbol;
+                  return (
+                    <Pressable
+                      key={c.code}
+                      style={[styles.currencyOption, isSelected && styles.currencyOptionActive]}
+                      onPress={() => {
+                        setEditCurrency(c.symbol);
+                        setShowCurrencyPicker(false);
+                      }}
+                    >
+                      <View style={styles.currencyOptionInfo}>
+                        <Text style={[styles.currencyOptionSymbol, isSelected && styles.currencyOptionSymbolActive]}>{c.symbol}</Text>
+                        <View>
+                          <Text style={[styles.currencyOptionCode, isSelected && styles.currencyOptionCodeActive]}>{c.code}</Text>
+                          <Text style={styles.currencyOptionName}>{c.name}</Text>
+                        </View>
+                      </View>
+                      {isSelected && <Ionicons name="checkmark" size={20} color={Colors.light.tint} />}
+                    </Pressable>
+                  );
+                })}
+                {currencySearch.length > 0 && filteredCurrencies.length === 0 && (
+                  <View style={styles.noResultsHint}>
+                    <Text style={styles.noResultsText}>No matching currencies found</Text>
+                  </View>
+                )}
+              </ScrollView>
+            </View>
+          </KeyboardAvoidingView>
         </View>
       </Modal>
     </View>
@@ -1651,5 +1757,75 @@ const styles = StyleSheet.create({
     fontFamily: "DMSans_500Medium",
     color: Colors.light.textSecondary,
     flex: 1,
+  },
+  currencyPickerBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: Colors.light.inputBg,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    marginBottom: 4,
+  },
+  currencyPickerBtnText: {
+    fontSize: 15,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.text,
+  },
+  currencyModalContainer: {
+    flex: 1,
+    justifyContent: "flex-end",
+  },
+  currencySectionLabel: {
+    fontSize: 12,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.textSecondary,
+    textTransform: "uppercase" as const,
+    letterSpacing: 1,
+    marginTop: 16,
+    marginBottom: 8,
+    paddingHorizontal: 4,
+  },
+  currencyOption: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    marginBottom: 2,
+  },
+  currencyOptionActive: {
+    backgroundColor: Colors.light.emeraldMuted,
+  },
+  currencyOptionInfo: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  currencyOptionSymbol: {
+    fontSize: 18,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+    width: 44,
+    textAlign: "center",
+  },
+  currencyOptionSymbolActive: {
+    color: Colors.light.tintDark,
+  },
+  currencyOptionCode: {
+    fontSize: 15,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  currencyOptionCodeActive: {
+    color: Colors.light.tintDark,
+  },
+  currencyOptionName: {
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginTop: 1,
   },
 });

@@ -16,7 +16,7 @@ import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
 import { useApp } from "@/lib/AppContext";
 import { RingChart } from "@/components/RingChart";
-import { SPENDING_COLORS, SpendingCategory, BudgetConfig, DEFAULT_SPENDING_DATABASE, searchSpendingCategories, INCOME_FREQUENCY_OPTIONS } from "@/lib/storage";
+import { SPENDING_COLORS, SpendingCategory, BudgetConfig, BudgetAmountMode, DEFAULT_SPENDING_DATABASE, searchSpendingCategories, INCOME_FREQUENCY_OPTIONS } from "@/lib/storage";
 import * as Crypto from "expo-crypto";
 
 export default function BudgetScreen() {
@@ -65,10 +65,16 @@ export default function BudgetScreen() {
     return expenditure * (1 - budgetConfig.discretionaryPct / 100);
   }, [expenditure, budgetConfig.discretionaryPct]);
 
-  const budgetTotal = useMemo(
-    () => spendingBudget.reduce((s, c) => s + c.percentage, 0),
-    [spendingBudget]
-  );
+  const getCategoryBudgetAmount = (cat: SpendingCategory): number => {
+    if (cat.amountMode === "fixed" || (cat.fixedAmount !== undefined && cat.amountMode !== "percentage")) {
+      return cat.fixedAmount || 0;
+    }
+    return expenditure * (cat.percentage / 100);
+  };
+
+  const isFixedCategory = (cat: SpendingCategory): boolean => {
+    return cat.amountMode === "fixed" || (cat.fixedAmount !== undefined && cat.amountMode !== "percentage");
+  };
 
   const nonDiscCategories = useMemo(
     () => spendingBudget.filter((c) => c.type === "non-discretionary"),
@@ -80,23 +86,28 @@ export default function BudgetScreen() {
     [spendingBudget]
   );
 
-  const nonDiscTotal = useMemo(
-    () => nonDiscCategories.reduce((s, c) => s + c.percentage, 0),
-    [nonDiscCategories]
+  const nonDiscTotalAmount = useMemo(
+    () => nonDiscCategories.reduce((s, c) => s + getCategoryBudgetAmount(c), 0),
+    [nonDiscCategories, expenditure]
   );
 
-  const discTotal = useMemo(
-    () => discCategories.reduce((s, c) => s + c.percentage, 0),
-    [discCategories]
+  const discTotalAmount = useMemo(
+    () => discCategories.reduce((s, c) => s + getCategoryBudgetAmount(c), 0),
+    [discCategories, expenditure]
+  );
+
+  const totalBudgetAmount = useMemo(
+    () => spendingBudget.reduce((s, c) => s + getCategoryBudgetAmount(c), 0),
+    [spendingBudget, expenditure]
   );
 
   const ringSegments = useMemo(
     () =>
       spendingBudget.map((c) => ({
-        value: c.percentage,
+        value: totalBudgetAmount > 0 ? (getCategoryBudgetAmount(c) / totalBudgetAmount) * 100 : 0,
         color: SPENDING_COLORS[c.id] || Colors.light.gray400,
       })),
-    [spendingBudget]
+    [spendingBudget, totalBudgetAmount, expenditure]
   );
 
   const monthlySpending = useMemo(() => {
@@ -168,10 +179,18 @@ export default function BudgetScreen() {
     return searchSpendingCategories(defaultCatSearch, existingIds);
   }, [editBudget, defaultCatSearch]);
 
-  const editTotal = editBudget.reduce((s, c) => s + c.percentage, 0);
+  const editTotalAmount = useMemo(() => {
+    return editBudget.reduce((s, c) => {
+      if (c.amountMode === "fixed") return s + (c.fixedAmount || 0);
+      return s + expenditure * (c.percentage / 100);
+    }, 0);
+  }, [editBudget, expenditure]);
+
+  const editPctTotal = editBudget.filter(c => c.amountMode !== "fixed").reduce((s, c) => s + c.percentage, 0);
 
   const renderCategoryRow = (category: SpendingCategory) => {
-    const budgetAmount = expenditure * (category.percentage / 100);
+    const budgetAmount = getCategoryBudgetAmount(category);
+    const fixed = isFixedCategory(category);
     const spent = monthlySpending[category.id] || 0;
     const progress = budgetAmount > 0 ? Math.min(spent / budgetAmount, 1) : 0;
     const isOver = spent > budgetAmount && budgetAmount > 0;
@@ -189,7 +208,9 @@ export default function BudgetScreen() {
               </Text>
             </View>
           </View>
-          <Text style={styles.budgetPercent}>{category.percentage}%</Text>
+          <Text style={styles.budgetPercent}>
+            {fixed ? `${curr}${(category.fixedAmount || 0).toLocaleString()}` : `${category.percentage}%`}
+          </Text>
         </View>
         <View style={styles.budgetBarBg}>
           <View
@@ -315,7 +336,7 @@ export default function BudgetScreen() {
             <View style={styles.groupHeader}>
               <View style={[styles.groupDot, { backgroundColor: Colors.light.accent }]} />
               <Text style={styles.groupTitle}>Non-Discretionary</Text>
-              <Text style={styles.groupSubtotal}>{nonDiscTotal}%</Text>
+              <Text style={styles.groupSubtotal}>{curr}{nonDiscTotalAmount.toLocaleString(undefined, { maximumFractionDigits: 0 })}</Text>
             </View>
             {nonDiscCategories.map(renderCategoryRow)}
           </>
@@ -326,7 +347,7 @@ export default function BudgetScreen() {
             <View style={styles.groupHeader}>
               <View style={[styles.groupDot, { backgroundColor: Colors.light.tint }]} />
               <Text style={styles.groupTitle}>Discretionary</Text>
-              <Text style={styles.groupSubtotal}>{discTotal}%</Text>
+              <Text style={styles.groupSubtotal}>{curr}{discTotalAmount.toLocaleString(undefined, { maximumFractionDigits: 0 })}</Text>
             </View>
             {discCategories.map(renderCategoryRow)}
           </>
@@ -509,9 +530,9 @@ export default function BudgetScreen() {
                 <Feather name="x" size={24} color={Colors.light.text} />
               </Pressable>
             </View>
-            <View style={[styles.totalBadge, editTotal <= 100 ? styles.totalOk : styles.totalWarn]}>
-              <Text style={[styles.totalText, editTotal <= 100 ? styles.totalTextOk : styles.totalTextWarn]}>
-                Total: {editTotal}%{editTotal < 100 ? ` (${100 - editTotal}% unallocated)` : ""}
+            <View style={[styles.totalBadge, editPctTotal <= 100 ? styles.totalOk : styles.totalWarn]}>
+              <Text style={[styles.totalText, editPctTotal <= 100 ? styles.totalTextOk : styles.totalTextWarn]}>
+                Total: {curr}{editTotalAmount.toLocaleString(undefined, { maximumFractionDigits: 0 })} | Pct: {editPctTotal}%{editPctTotal < 100 ? ` (${100 - editPctTotal}% unallocated)` : ""}
               </Text>
             </View>
             <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
@@ -551,20 +572,49 @@ export default function BudgetScreen() {
                       {cat.type === "discretionary" ? "D" : "ND"}
                     </Text>
                   </Pressable>
+                  <Pressable
+                    style={[styles.amountModeToggle, (cat.amountMode || "percentage") === "fixed" ? styles.amountModeFixed : styles.amountModePct]}
+                    onPress={() => {
+                      const updated = [...editBudget];
+                      const newMode: BudgetAmountMode = (cat.amountMode || "percentage") === "percentage" ? "fixed" : "percentage";
+                      updated[i] = { ...updated[i], amountMode: newMode };
+                      setEditBudget(updated);
+                    }}
+                  >
+                    <Text style={[styles.amountModeText, (cat.amountMode || "percentage") === "fixed" ? styles.amountModeTextFixed : styles.amountModeTextPct]}>
+                      {(cat.amountMode || "percentage") === "fixed" ? curr : "%"}
+                    </Text>
+                  </Pressable>
                   <View style={styles.editInputWrap}>
-                    <TextInput
-                      style={styles.editInput}
-                      value={cat.percentage.toString()}
-                      onChangeText={(v) => {
-                        const num = parseInt(v) || 0;
-                        const updated = [...editBudget];
-                        updated[i] = { ...updated[i], percentage: Math.min(num, 100) };
-                        setEditBudget(updated);
-                      }}
-                      keyboardType="numeric"
-                      maxLength={3}
-                    />
-                    <Text style={styles.editPercent}>%</Text>
+                    {(cat.amountMode || "percentage") === "fixed" ? (
+                      <TextInput
+                        style={[styles.editInput, { width: 72 }]}
+                        value={(cat.fixedAmount || 0).toString()}
+                        onChangeText={(v) => {
+                          const num = parseFloat(v) || 0;
+                          const updated = [...editBudget];
+                          updated[i] = { ...updated[i], fixedAmount: Math.max(num, 0) };
+                          setEditBudget(updated);
+                        }}
+                        keyboardType="numeric"
+                      />
+                    ) : (
+                      <>
+                        <TextInput
+                          style={styles.editInput}
+                          value={cat.percentage.toString()}
+                          onChangeText={(v) => {
+                            const num = parseInt(v) || 0;
+                            const updated = [...editBudget];
+                            updated[i] = { ...updated[i], percentage: Math.min(num, 100) };
+                            setEditBudget(updated);
+                          }}
+                          keyboardType="numeric"
+                          maxLength={3}
+                        />
+                        <Text style={styles.editPercent}>%</Text>
+                      </>
+                    )}
                   </View>
                 </View>
               ))}
@@ -664,9 +714,9 @@ export default function BudgetScreen() {
               )}
             </ScrollView>
             <Pressable
-              style={[styles.saveBtn, editTotal > 100 && styles.saveBtnDisabled]}
+              style={[styles.saveBtn, editPctTotal > 100 && styles.saveBtnDisabled]}
               onPress={saveEdit}
-              disabled={editTotal > 100}
+              disabled={editPctTotal > 100}
             >
               <Text style={styles.saveBtnText}>Save Budget</Text>
             </Pressable>
@@ -1215,6 +1265,30 @@ const styles = StyleSheet.create({
     color: Colors.light.tintDark,
   },
   typeToggleTextNonDisc: {
+    color: Colors.light.accent,
+  },
+  amountModeToggle: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    minWidth: 28,
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+  },
+  amountModePct: {
+    backgroundColor: Colors.light.emeraldMuted,
+  },
+  amountModeFixed: {
+    backgroundColor: Colors.light.goldMuted,
+  },
+  amountModeText: {
+    fontSize: 11,
+    fontFamily: "DMSans_600SemiBold",
+  },
+  amountModeTextPct: {
+    color: Colors.light.tintDark,
+  },
+  amountModeTextFixed: {
     color: Colors.light.accent,
   },
   newCatTypeToggle: {

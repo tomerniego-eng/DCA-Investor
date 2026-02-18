@@ -1,22 +1,29 @@
-# SteadyFolio - DCA Investment Tracker
+# Folio - DCA Investment Tracker
 
 ## Overview
-SteadyFolio is a mobile app for defensive investors to manage dollar-cost averaging (DCA) investment strategies, track target capital allocations across asset classes, and maintain spending budgets. Built with Expo/React Native.
+Folio is a mobile app for defensive investors to manage dollar-cost averaging (DCA) investment strategies, track target capital allocations across asset classes, and maintain spending budgets. Built with Expo/React Native.
 
 ## Recent Changes
-- 2026-02-18: Multiple brokerages support - UserProfile.brokerages (string[]) with chip-based multi-select in onboarding and settings; backward compat migration from single brokerage
-- 2026-02-18: 50+ world currencies with unicode symbols; 9 income frequency options (daily through annually)
-- 2026-02-18: 19 new asset classes (MBS, ABS, structured products, convertible bonds, municipal bonds, TIPS, preferred stock, MLPs, SPACs, NFTs, farmland, private credit, etc.)
-- 2026-02-18: Default spending categories database (23 categories) with searchable "Browse Defaults" in budget edit modal
-- 2026-02-18: Delete confirmations (Alert popups) for DCA schedules, tickers, and investment log entries
-- 2026-02-18: removeInvestmentLog functionality to delete activity entries
-- 2026-02-18: "Log Investment" renamed to "Log to Activity" for clarity
-- 2026-02-18: Dynamic asset classes - users can add from 30+ searchable options or create custom classes
-- 2026-02-18: Searchable broker database (80+ brokers across Australia, US, Canada, UK, Europe, Asia, Crypto)
-- 2026-02-18: Budget restructure - BudgetConfig with expenditure mode (% of income or fixed), discretionary/non-discretionary split
+- 2026-02-18: Renamed app from SteadyFolio to Folio
+- 2026-02-18: Tickers grouped by security type (stock, etf, crypto, bond, commodity, reit) with portfolio % per group
+- 2026-02-18: DCA schedule ticker allocations - assign fixed $ or % per ticker within each schedule
+- 2026-02-18: Budget fixed amounts - categories can use percentage OR fixed dollar amounts (BudgetAmountMode)
+- 2026-02-18: Searchable currency picker with main currencies (AUD, USD, EUR, GBP, etc.) shown first
+- 2026-02-18: Custom notification time units (minutes, hours, days, weeks) via ReminderUnit
+- 2026-02-18: Asset class search shows all available classes on open, not just when typing
+- 2026-02-18: Fixed ticker allocation $0 bug (string state race condition on blur)
+- 2026-02-18: "DCA Investing" page renamed to "Investments"
+- 2026-02-18: Multiple brokerages support - UserProfile.brokerages (string[]) with chip-based multi-select
+- 2026-02-18: 50+ world currencies with unicode symbols; 9 income frequency options
+- 2026-02-18: 19 new asset classes (MBS, ABS, structured products, convertible bonds, etc.)
+- 2026-02-18: Default spending categories database (23 categories) with searchable browse
+- 2026-02-18: Delete confirmations for DCA schedules, tickers, and investment log entries
+- 2026-02-18: Dynamic asset classes - users can add from 30+ searchable options or create custom
+- 2026-02-18: Searchable broker database (80+ brokers across 8 regions)
+- 2026-02-18: Budget restructure - BudgetConfig with expenditure mode, discretionary/non-discretionary split
 - 2026-02-18: Enhanced notifications - DCA reminders (30min-1wk), rebalance alerts (3-20%), budget alerts (70-95%)
 - 2026-02-18: Rebalancing calculations with +$X/-$X dollar amounts and percentage deviation
-- 2026-02-17: Initial build with onboarding, dashboard, DCA investing, budget tracking, and settings screens
+- 2026-02-17: Initial build with onboarding, dashboard, DCA investing, budget tracking, and settings
 
 ## Architecture
 - **Frontend**: Expo Router with file-based routing, 4 tab screens (Dashboard, Invest, Budget, Settings)
@@ -26,24 +33,34 @@ SteadyFolio is a mobile app for defensive investors to manage dollar-cost averag
 - **Color Palette**: Navy/emerald/gold financial theme
 
 ## Key Files
-- `lib/storage.ts` - Data models, AsyncStorage helpers, default values
+- `lib/storage.ts` - Data models, AsyncStorage helpers, default values, currency/broker databases
 - `lib/tickers.ts` - Comprehensive ticker database (1054 tickers, 22 exchanges) with search
-- `lib/AppContext.tsx` - Global state context provider
+- `lib/AppContext.tsx` - Global state context provider with migrations
 - `app/onboarding.tsx` - First-time setup flow (income, brokerage, allocation)
 - `app/(tabs)/index.tsx` - Dashboard with allocation ring chart
-- `app/(tabs)/invest.tsx` - DCA schedule & ticker management
-- `app/(tabs)/budget.tsx` - Spending budget tracking
-- `app/(tabs)/settings.tsx` - Profile, allocation, holdings management
+- `app/(tabs)/invest.tsx` - Investments page: tickers by security type + DCA schedules
+- `app/(tabs)/budget.tsx` - Spending budget tracking with fixed/percentage modes
+- `app/(tabs)/settings.tsx` - Profile, allocation, holdings, notifications management
 - `components/RingChart.tsx` - SVG ring chart component
 - `components/AllocationBar.tsx` - Target vs actual allocation bar
 
+## Data Models
+- **Ticker**: id, symbol, name, allocation, securityType (SecurityType), exchange?
+- **SecurityType**: "stock" | "etf" | "crypto" | "bond" | "commodity" | "reit" | "other"
+- **DCASchedule**: includes optional tickerAllocations (DCATickerAllocation[]) with per-ticker fixed/% splits
+- **SpendingCategory**: percentage + optional fixedAmount/amountMode for fixed dollar budgets
+- **NotificationSettings**: reminderValue + reminderUnit (ReminderUnit: minutes/hours/days/weeks)
+- **CurrencyDef**: MAIN_CURRENCIES (12 popular) + ALL_CURRENCIES (50+) with searchCurrencies()
+
 ## Features
-- Dynamic asset classes: 7 defaults (Cash (Savings), HISA, Bonds, Stocks, Crypto, Real Estate, Commodities) + 23 searchable extras + custom creation
-- Searchable broker database: 80+ brokers across 8 regions with search and filter
-- DCA schedule management with ticker selection and allocation splits (dollar amounts)
-- Budget tracking: expenditure mode (% of income or fixed), discretionary/non-discretionary split, category grouping
-- Rebalancing calculations: +$X/-$X dollar amounts and percentage deviation per asset class
-- Enhanced notifications: DCA reminders (30min-1wk), rebalance alerts (3-20%), budget alerts (70-95%)
+- Dynamic asset classes: 7 defaults + 23 searchable extras + custom creation
+- Searchable broker database: 80+ brokers across 8 regions
+- Tickers grouped by security type with portfolio percentage per group
+- DCA schedule management with per-ticker allocation splits (fixed $ or %)
+- Budget tracking: percentage or fixed dollar per category, discretionary/non-discretionary split
+- Searchable currency picker with popular currencies featured
+- Notification time units: minutes, hours, days, weeks
+- Rebalancing calculations: +$X/-$X dollar amounts and percentage deviation
 - Manual holdings entry for tracking actual vs target allocation
 - Investment history log
 - Onboarding flow for first-time setup

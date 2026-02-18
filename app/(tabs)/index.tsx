@@ -158,7 +158,7 @@ export default function DashboardScreen() {
       >
         <View style={styles.header}>
           <View>
-            <Text style={styles.greeting}>SteadyFolio</Text>
+            <Text style={styles.greeting}>Folio</Text>
             <Text style={styles.subtitle}>
               {profile?.brokerages?.length ? `via ${profile.brokerages.join(", ")}` : "Investment Tracker"}
             </Text>

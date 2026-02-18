@@ -20,7 +20,10 @@ import Colors from "@/constants/colors";
 import { useApp } from "@/lib/AppContext";
 import {
   AssetAllocation,
-  CURRENCIES,
+  MAIN_CURRENCIES,
+  ALL_CURRENCIES,
+  searchCurrencies,
+  CurrencyDef,
   IncomeFrequency,
   INCOME_FREQUENCY_OPTIONS,
   searchBrokers,
@@ -54,11 +57,12 @@ export default function OnboardingScreen() {
   } = useApp();
   const [step, setStep] = useState<Step>("welcome");
   const [income, setIncome] = useState("");
-  const [currencyIndex, setCurrencyIndex] = useState(0);
+  const [selectedCurrencyCode, setSelectedCurrencyCode] = useState(MAIN_CURRENCIES[0].code);
   const [incomeFrequency, setIncomeFrequency] = useState<IncomeFrequency>("monthly");
   const [brokerages, setBrokerages] = useState<string[]>([]);
   const [alloc, setAlloc] = useState<AssetAllocation>({ ...allocation });
   const [showCurrencyPicker, setShowCurrencyPicker] = useState(false);
+  const [currencySearch, setCurrencySearch] = useState("");
 
   const [brokerSearch, setBrokerSearch] = useState("");
   const [brokerRegion, setBrokerRegion] = useState("All");
@@ -71,7 +75,7 @@ export default function OnboardingScreen() {
   const [customAssetName, setCustomAssetName] = useState("");
   const [customAssetColor, setCustomAssetColor] = useState(CUSTOM_COLOR_PALETTE[0]);
 
-  const selectedCurrency = CURRENCIES[currencyIndex];
+  const selectedCurrency = ALL_CURRENCIES.find(c => c.code === selectedCurrencyCode) || MAIN_CURRENCIES[0];
   const allocTotal = Object.values(alloc).reduce((s, v) => s + v, 0);
 
   const filteredBrokers = searchBrokers(brokerSearch, brokerRegion);
@@ -162,7 +166,7 @@ export default function OnboardingScreen() {
             <View style={styles.iconCircle}>
               <Ionicons name="trending-up" size={48} color={Colors.light.tint} />
             </View>
-            <Text style={styles.heading}>SteadyFolio</Text>
+            <Text style={styles.heading}>Folio</Text>
             <Text style={styles.subheading}>
               Your personal investment discipline tracker. Set targets, track allocations, and stay on course with dollar-cost averaging reminders.
             </Text>
@@ -521,43 +525,118 @@ export default function OnboardingScreen() {
       </View>
 
       <Modal visible={showCurrencyPicker} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
           <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Select Currency</Text>
-              <Pressable onPress={() => setShowCurrencyPicker(false)}>
+              <Pressable onPress={() => { setShowCurrencyPicker(false); setCurrencySearch(""); }}>
                 <Feather name="x" size={24} color={Colors.light.text} />
               </Pressable>
             </View>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              {CURRENCIES.map((c, i) => (
-                <Pressable
-                  key={c.code}
-                  style={[
-                    styles.currencyOption,
-                    currencyIndex === i && styles.currencyOptionActive,
-                  ]}
-                  onPress={() => {
-                    setCurrencyIndex(i);
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    setShowCurrencyPicker(false);
-                  }}
-                >
-                  <Text style={styles.currencyOptSymbol}>{c.symbol}</Text>
-                  <View style={styles.currencyOptInfo}>
-                    <Text style={[styles.currencyOptCode, currencyIndex === i && styles.currencyOptCodeActive]}>
-                      {c.code}
-                    </Text>
-                    <Text style={styles.currencyOptName}>{c.name}</Text>
-                  </View>
-                  {currencyIndex === i && (
-                    <Ionicons name="checkmark-circle" size={22} color={Colors.light.tint} />
-                  )}
+            <View style={styles.modalSearchWrap}>
+              <Feather name="search" size={16} color={Colors.light.gray300} />
+              <TextInput
+                style={styles.modalSearchInput}
+                value={currencySearch}
+                onChangeText={setCurrencySearch}
+                placeholder="Search currencies..."
+                placeholderTextColor={Colors.light.gray300}
+              />
+              {currencySearch.length > 0 && (
+                <Pressable onPress={() => setCurrencySearch("")}>
+                  <Feather name="x" size={16} color={Colors.light.gray300} />
                 </Pressable>
-              ))}
+              )}
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              {currencySearch.length === 0 ? (
+                <>
+                  <Text style={styles.currencySectionLabel}>Popular</Text>
+                  {MAIN_CURRENCIES.map((c) => {
+                    const isSelected = selectedCurrencyCode === c.code;
+                    return (
+                      <Pressable
+                        key={c.code}
+                        style={[styles.currencyOption, isSelected && styles.currencyOptionActive]}
+                        onPress={() => {
+                          setSelectedCurrencyCode(c.code);
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                          setShowCurrencyPicker(false);
+                          setCurrencySearch("");
+                        }}
+                      >
+                        <Text style={styles.currencyOptSymbol}>{c.symbol}</Text>
+                        <View style={styles.currencyOptInfo}>
+                          <Text style={[styles.currencyOptCode, isSelected && styles.currencyOptCodeActive]}>{c.code}</Text>
+                          <Text style={styles.currencyOptName}>{c.name}</Text>
+                        </View>
+                        {isSelected && <Ionicons name="checkmark-circle" size={22} color={Colors.light.tint} />}
+                      </Pressable>
+                    );
+                  })}
+                  {ALL_CURRENCIES.filter(c => !MAIN_CURRENCIES.some(m => m.code === c.code)).length > 0 && (
+                    <>
+                      <Text style={[styles.currencySectionLabel, { marginTop: 12 }]}>All Currencies</Text>
+                      {ALL_CURRENCIES.filter(c => !MAIN_CURRENCIES.some(m => m.code === c.code)).map((c) => {
+                        const isSelected = selectedCurrencyCode === c.code;
+                        return (
+                          <Pressable
+                            key={c.code}
+                            style={[styles.currencyOption, isSelected && styles.currencyOptionActive]}
+                            onPress={() => {
+                              setSelectedCurrencyCode(c.code);
+                              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                              setShowCurrencyPicker(false);
+                              setCurrencySearch("");
+                            }}
+                          >
+                            <Text style={styles.currencyOptSymbol}>{c.symbol}</Text>
+                            <View style={styles.currencyOptInfo}>
+                              <Text style={[styles.currencyOptCode, isSelected && styles.currencyOptCodeActive]}>{c.code}</Text>
+                              <Text style={styles.currencyOptName}>{c.name}</Text>
+                            </View>
+                            {isSelected && <Ionicons name="checkmark-circle" size={22} color={Colors.light.tint} />}
+                          </Pressable>
+                        );
+                      })}
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  {searchCurrencies(currencySearch).map((c) => {
+                    const isSelected = selectedCurrencyCode === c.code;
+                    return (
+                      <Pressable
+                        key={c.code}
+                        style={[styles.currencyOption, isSelected && styles.currencyOptionActive]}
+                        onPress={() => {
+                          setSelectedCurrencyCode(c.code);
+                          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                          setShowCurrencyPicker(false);
+                          setCurrencySearch("");
+                        }}
+                      >
+                        <Text style={styles.currencyOptSymbol}>{c.symbol}</Text>
+                        <View style={styles.currencyOptInfo}>
+                          <Text style={[styles.currencyOptCode, isSelected && styles.currencyOptCodeActive]}>{c.code}</Text>
+                          <Text style={styles.currencyOptName}>{c.name}</Text>
+                        </View>
+                        {isSelected && <Ionicons name="checkmark-circle" size={22} color={Colors.light.tint} />}
+                      </Pressable>
+                    );
+                  })}
+                  {searchCurrencies(currencySearch).length === 0 && (
+                    <Text style={styles.noResultsText}>No currencies found</Text>
+                  )}
+                </>
+              )}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <Modal visible={showAddAssetModal} animationType="slide" transparent>
@@ -1140,6 +1219,16 @@ const styles = StyleSheet.create({
     fontFamily: "DMSans_400Regular",
     color: Colors.light.textSecondary,
     marginTop: 1,
+  },
+  currencySectionLabel: {
+    fontSize: 12,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.gray400,
+    textTransform: "uppercase" as const,
+    letterSpacing: 0.8,
+    marginBottom: 6,
+    marginTop: 4,
+    paddingHorizontal: 4,
   },
   modalSearchWrap: {
     flexDirection: "row",

@@ -15,7 +15,7 @@ import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
 import { useApp } from "@/lib/AppContext";
-import { DCAFrequency, InvestmentLogEntry } from "@/lib/storage";
+import { DCAFrequency, InvestmentLogEntry, DCATickerAllocation, SECURITY_TYPE_LABELS, SecurityType } from "@/lib/storage";
 import { searchTickers, EXCHANGES, getExchangeTickerCount } from "@/lib/tickers";
 
 const FREQ_OPTIONS: { label: string; value: DCAFrequency }[] = [
@@ -26,6 +26,8 @@ const FREQ_OPTIONS: { label: string; value: DCAFrequency }[] = [
 ];
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+const SECURITY_TYPE_ORDER: SecurityType[] = ["stock", "etf", "crypto", "bond", "commodity", "reit", "other"];
 
 export default function InvestScreen() {
   const insets = useSafeAreaInsets();
@@ -53,6 +55,7 @@ export default function InvestScreen() {
   const [schedFreq, setSchedFreq] = useState<DCAFrequency>("monthly");
   const [schedDay, setSchedDay] = useState(1);
   const [schedDayOfWeek, setSchedDayOfWeek] = useState(1);
+  const [schedTickerAllocs, setSchedTickerAllocs] = useState<DCATickerAllocation[]>([]);
 
   const [tickerAllocStr, setTickerAllocStr] = useState<Record<string, string>>({});
 
@@ -62,6 +65,16 @@ export default function InvestScreen() {
     const results = searchTickers(tickerSearch, selectedExchange, 50);
     return results.filter((t) => !tickers.find((ex) => ex.symbol === t.symbol));
   }, [tickerSearch, selectedExchange, tickers]);
+
+  const groupedTickers = useMemo(() => {
+    const groups: Partial<Record<SecurityType, typeof tickers>> = {};
+    tickers.forEach((t) => {
+      const type = t.securityType || "other";
+      if (!groups[type]) groups[type] = [];
+      groups[type]!.push(t);
+    });
+    return groups;
+  }, [tickers]);
 
   const curr = profile?.currency || "$";
 
@@ -76,10 +89,12 @@ export default function InvestScreen() {
       timeHour: 9,
       timeMinute: 0,
       active: true,
+      tickerAllocations: schedTickerAllocs.length > 0 ? schedTickerAllocs : undefined,
     });
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setShowAddSchedule(false);
     setSchedAmount("");
+    setSchedTickerAllocs([]);
   };
 
   const handleLogInvestment = async (scheduleId: string) => {
@@ -104,6 +119,31 @@ export default function InvestScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
 
+  const toggleSchedTicker = (tickerId: string, symbol: string) => {
+    setSchedTickerAllocs((prev) => {
+      const exists = prev.find((a) => a.tickerId === tickerId);
+      if (exists) return prev.filter((a) => a.tickerId !== tickerId);
+      return [...prev, { tickerId, symbol, mode: "fixed" as const, value: 0 }];
+    });
+  };
+
+  const updateSchedTickerValue = (tickerId: string, val: string) => {
+    const parsed = parseFloat(val) || 0;
+    setSchedTickerAllocs((prev) =>
+      prev.map((a) => (a.tickerId === tickerId ? { ...a, value: parsed } : a))
+    );
+  };
+
+  const toggleSchedTickerMode = (tickerId: string) => {
+    setSchedTickerAllocs((prev) =>
+      prev.map((a) =>
+        a.tickerId === tickerId
+          ? { ...a, mode: a.mode === "fixed" ? "percentage" : "fixed" }
+          : a
+      )
+    );
+  };
+
   return (
     <View style={styles.screen}>
       <ScrollView
@@ -117,7 +157,7 @@ export default function InvestScreen() {
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
       >
-        <Text style={styles.pageTitle}>DCA Investing</Text>
+        <Text style={styles.pageTitle}>Investments</Text>
 
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
@@ -145,59 +185,70 @@ export default function InvestScreen() {
                   Total: {curr}{tickerTotal.toLocaleString()}
                 </Text>
               </View>
-              {tickers.map((ticker) => (
-                <View key={ticker.id} style={styles.tickerRow}>
-                  <View style={styles.tickerInfo}>
-                    <Text style={styles.tickerSymbol}>{ticker.symbol}</Text>
-                    <Text style={styles.tickerName}>{ticker.name}</Text>
-                  </View>
-                  <View style={styles.tickerActions}>
-                    <View style={styles.allocInputWrap}>
-                      <Text style={styles.allocCurr}>{curr}</Text>
-                      <TextInput
-                        style={styles.allocInput}
-                        value={tickerAllocStr[ticker.id] ?? ticker.allocation.toString()}
-                        onChangeText={(v) => {
-                          const cleaned = v.replace(/[^0-9.]/g, "");
-                          const parts = cleaned.split(".");
-                          const sanitized = parts.length > 2
-                            ? parts[0] + "." + parts.slice(1).join("")
-                            : cleaned;
-                          setTickerAllocStr((prev) => ({ ...prev, [ticker.id]: sanitized }));
-                        }}
-                        onBlur={() => {
-                          const val = parseFloat(tickerAllocStr[ticker.id]) || 0;
-                          updateTickerAllocations([{ id: ticker.id, allocation: val }]);
-                          setTickerAllocStr((prev) => {
-                            const next = { ...prev };
-                            delete next[ticker.id];
-                            return next;
-                          });
-                        }}
-                        keyboardType="decimal-pad"
-                        placeholder="0"
-                        placeholderTextColor={Colors.light.gray300}
-                        selectTextOnFocus
-                      />
+              {SECURITY_TYPE_ORDER.filter((type) => groupedTickers[type] && groupedTickers[type]!.length > 0).map((type) => {
+                const group = groupedTickers[type]!;
+                const groupTotal = group.reduce((s, t) => s + t.allocation, 0);
+                const pct = tickerTotal > 0 ? Math.round((groupTotal / tickerTotal) * 100) : 0;
+                return (
+                  <View key={type} style={styles.groupSection}>
+                    <View style={styles.groupHeader}>
+                      <Text style={styles.groupLabel}>{SECURITY_TYPE_LABELS[type]}</Text>
+                      {tickerTotal > 0 && (
+                        <Text style={styles.groupPct}>{pct}%</Text>
+                      )}
                     </View>
-                    <Pressable
-                      onPress={() => {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                        Alert.alert(
-                          "Remove Ticker",
-                          `Remove ${ticker.symbol} from your portfolio?`,
-                          [
-                            { text: "Cancel", style: "cancel" },
-                            { text: "Remove", style: "destructive", onPress: () => removeTicker(ticker.id) },
-                          ]
-                        );
-                      }}
-                    >
-                      <Feather name="x" size={18} color={Colors.light.danger} />
-                    </Pressable>
+                    {group.map((ticker) => (
+                      <View key={ticker.id} style={styles.tickerRow}>
+                        <View style={styles.tickerInfo}>
+                          <Text style={styles.tickerSymbol}>{ticker.symbol}</Text>
+                          <Text style={styles.tickerName}>{ticker.name}</Text>
+                        </View>
+                        <View style={styles.tickerActions}>
+                          <View style={styles.allocInputWrap}>
+                            <Text style={styles.allocCurr}>{curr}</Text>
+                            <TextInput
+                              style={styles.allocInput}
+                              value={tickerAllocStr[ticker.id] ?? ticker.allocation.toString()}
+                              onChangeText={(v) => {
+                                const cleaned = v.replace(/[^0-9.]/g, "");
+                                const parts = cleaned.split(".");
+                                const sanitized = parts.length > 2
+                                  ? parts[0] + "." + parts.slice(1).join("")
+                                  : cleaned;
+                                setTickerAllocStr((prev) => ({ ...prev, [ticker.id]: sanitized }));
+                              }}
+                              onBlur={() => {
+                                const val = parseFloat(tickerAllocStr[ticker.id]) || 0;
+                                updateTickerAllocations([{ id: ticker.id, allocation: val }]);
+                                setTickerAllocStr((prev) => ({ ...prev, [ticker.id]: val.toString() }));
+                              }}
+                              keyboardType="decimal-pad"
+                              placeholder="0"
+                              placeholderTextColor={Colors.light.gray300}
+                              selectTextOnFocus
+                            />
+                          </View>
+                          <Pressable
+                            onPress={() => {
+                              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                              Alert.alert(
+                                "Remove Ticker",
+                                `Remove ${ticker.symbol} from your portfolio?`,
+                                [
+                                  { text: "Cancel", style: "cancel" },
+                                  { text: "Remove", style: "destructive", onPress: () => removeTicker(ticker.id) },
+                                ]
+                              );
+                            }}
+                          >
+                            <Feather name="x" size={18} color={Colors.light.danger} />
+                          </Pressable>
+                        </View>
+                      </View>
+                    ))}
                   </View>
-                </View>
-              ))}
+                );
+              })}
             </>
           )}
         </View>
@@ -248,6 +299,17 @@ export default function InvestScreen() {
                     </Pressable>
                   </View>
                 </View>
+                {schedule.tickerAllocations && schedule.tickerAllocations.length > 0 && (
+                  <View style={styles.schedTickerBadges}>
+                    {schedule.tickerAllocations.map((ta) => (
+                      <View key={ta.tickerId} style={styles.schedTickerBadge}>
+                        <Text style={styles.schedTickerBadgeText}>
+                          {ta.symbol} {ta.mode === "fixed" ? `${curr}${ta.value}` : `${ta.value}%`}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
                 <View style={styles.scheduleBottom}>
                   <Pressable
                     style={styles.logBtn}
@@ -388,7 +450,7 @@ export default function InvestScreen() {
                   key={t.symbol}
                   style={styles.tickerOption}
                   onPress={async () => {
-                    await addTicker(t.symbol, t.name);
+                    await addTicker(t.symbol, t.name, t.exchange);
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                     setShowAddTicker(false);
                     setTickerSearch("");
@@ -450,7 +512,7 @@ export default function InvestScreen() {
           <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>New DCA Schedule</Text>
-              <Pressable onPress={() => setShowAddSchedule(false)}>
+              <Pressable onPress={() => { setShowAddSchedule(false); setSchedTickerAllocs([]); }}>
                 <Feather name="x" size={24} color={Colors.light.text} />
               </Pressable>
             </View>
@@ -520,6 +582,51 @@ export default function InvestScreen() {
                         </Text>
                       </Pressable>
                     ))}
+                  </View>
+                </>
+              )}
+
+              {tickers.length > 0 && (
+                <>
+                  <Text style={styles.fieldLabel}>Ticker Allocations</Text>
+                  <View style={styles.schedTickerList}>
+                    {tickers.map((t) => {
+                      const alloc = schedTickerAllocs.find((a) => a.tickerId === t.id);
+                      const isChecked = !!alloc;
+                      return (
+                        <View key={t.id} style={styles.schedTickerItem}>
+                          <Pressable
+                            style={styles.schedTickerCheck}
+                            onPress={() => toggleSchedTicker(t.id, t.symbol)}
+                          >
+                            <View style={[styles.checkbox, isChecked && styles.checkboxChecked]}>
+                              {isChecked && <Ionicons name="checkmark" size={14} color={Colors.light.white} />}
+                            </View>
+                            <Text style={styles.schedTickerSymbol}>{t.symbol}</Text>
+                          </Pressable>
+                          {isChecked && (
+                            <View style={styles.schedTickerInputRow}>
+                              <Pressable
+                                style={styles.modeToggle}
+                                onPress={() => toggleSchedTickerMode(t.id)}
+                              >
+                                <Text style={styles.modeToggleText}>
+                                  {alloc!.mode === "fixed" ? curr : "%"}
+                                </Text>
+                              </Pressable>
+                              <TextInput
+                                style={styles.schedTickerInput}
+                                value={alloc!.value > 0 ? alloc!.value.toString() : ""}
+                                onChangeText={(v) => updateSchedTickerValue(t.id, v)}
+                                keyboardType="decimal-pad"
+                                placeholder="0"
+                                placeholderTextColor={Colors.light.gray300}
+                              />
+                            </View>
+                          )}
+                        </View>
+                      );
+                    })}
                   </View>
                 </>
               )}
@@ -611,6 +718,33 @@ const styles = StyleSheet.create({
   },
   totalTextWarn: {
     color: Colors.light.danger,
+  },
+  groupSection: {
+    marginBottom: 8,
+  },
+  groupHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 6,
+    paddingLeft: 2,
+  },
+  groupLabel: {
+    fontSize: 13,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.textSecondary,
+    textTransform: "uppercase" as const,
+    letterSpacing: 0.5,
+  },
+  groupPct: {
+    fontSize: 12,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.tint,
+    backgroundColor: Colors.light.emeraldMuted,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
+    overflow: "hidden" as const,
   },
   tickerRow: {
     flexDirection: "row",
@@ -710,6 +844,23 @@ const styles = StyleSheet.create({
     color: Colors.light.textSecondary,
   },
   toggleTextActive: {
+    color: Colors.light.tintDark,
+  },
+  schedTickerBadges: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginBottom: 12,
+  },
+  schedTickerBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: Colors.light.emeraldMuted,
+  },
+  schedTickerBadgeText: {
+    fontSize: 11,
+    fontFamily: "DMSans_600SemiBold",
     color: Colors.light.tintDark,
   },
   scheduleBottom: {
@@ -954,6 +1105,69 @@ const styles = StyleSheet.create({
   dayGridChipTextActive: {
     color: Colors.light.tintDark,
     fontFamily: "DMSans_600SemiBold",
+  },
+  schedTickerList: {
+    gap: 8,
+  },
+  schedTickerItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: Colors.light.card,
+    borderRadius: 10,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: Colors.light.cardBorder,
+  },
+  schedTickerCheck: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  checkbox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 2,
+    borderColor: Colors.light.gray200,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkboxChecked: {
+    backgroundColor: Colors.light.tint,
+    borderColor: Colors.light.tint,
+  },
+  schedTickerSymbol: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  schedTickerInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  modeToggle: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: Colors.light.inputBg,
+  },
+  modeToggleText: {
+    fontSize: 13,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.tint,
+  },
+  schedTickerInput: {
+    width: 64,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: Colors.light.inputBg,
+    textAlign: "right" as const,
+    paddingHorizontal: 8,
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
   },
   saveBtn: {
     height: 52,
