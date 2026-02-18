@@ -545,6 +545,13 @@ export const SECURITY_TYPE_ASSET_CLASS_MAP: Record<SecurityType, string> = {
   other: "",
 };
 
+export const ASSET_CLASSES_WITHOUT_TICKERS = new Set([
+  "bankAccount", "hisa", "termDeposit", "moneyMarket", "fixedIncome",
+  "peerLending", "superannuation", "insurance", "collectibles",
+  "privateEquity", "ventureCapital", "alternatives", "infrastructure",
+  "managedFunds",
+]);
+
 export function computeHoldingsFromTickers(
   tickerList: Ticker[],
   currentHoldings: ActualHoldings,

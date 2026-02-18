@@ -888,12 +888,13 @@ const styles = StyleSheet.create({
   },
   freqRow: {
     flexDirection: "row",
-    gap: 10,
+    flexWrap: "wrap",
+    gap: 8,
   },
   freqChip: {
-    flex: 1,
+    paddingHorizontal: 14,
     alignItems: "center",
-    paddingVertical: 12,
+    paddingVertical: 10,
     borderRadius: 10,
     backgroundColor: "rgba(255,255,255,0.06)",
   },

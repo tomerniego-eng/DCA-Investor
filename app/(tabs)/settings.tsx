@@ -43,6 +43,7 @@ import {
   ReminderUnit,
   SECURITY_TYPE_ASSET_CLASS_MAP,
   SecurityType,
+  ASSET_CLASSES_WITHOUT_TICKERS,
 } from "@/lib/storage";
 
 const DEFAULT_KEYS = DEFAULT_ASSET_CLASSES.map((c) => c.key);
@@ -166,6 +167,9 @@ export default function SettingsScreen() {
     for (const cls of assetClasses) {
       const assetKey = cls.key;
       const newVal = parsed[assetKey] || 0;
+
+      if (ASSET_CLASSES_WITHOUT_TICKERS.has(assetKey)) continue;
+
       const secTypes = reverseMap[assetKey] || [];
       const matchingTickers = tickers.filter((t) => secTypes.includes(t.securityType || "other"));
       const tickerSum = matchingTickers.reduce((s, t) => s + t.allocation, 0);
@@ -772,13 +776,14 @@ export default function SettingsScreen() {
                 <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
                   {assetClasses.map((c) => {
                     const key = c.key;
+                    const isNonTickerClass = ASSET_CLASSES_WITHOUT_TICKERS.has(key);
                     const tickerTotal = tickerTotalsByAssetKey[key] || 0;
                     const enteredVal = parseFloat(editHoldingsStr[key]) || 0;
                     const secTypesForKey = Object.entries(SECURITY_TYPE_ASSET_CLASS_MAP)
                       .filter(([_, ak]) => ak === key)
                       .map(([st]) => st as SecurityType);
                     const matchingTickerCount = tickers.filter((t) => secTypesForKey.includes(t.securityType || "other")).length;
-                    const hasMismatch = Math.abs(tickerTotal - enteredVal) > 0.01 && (tickerTotal > 0 || (enteredVal > 0 && matchingTickerCount === 0));
+                    const hasMismatch = !isNonTickerClass && Math.abs(tickerTotal - enteredVal) > 0.01 && (tickerTotal > 0 || (enteredVal > 0 && matchingTickerCount === 0));
                     const noTickers = matchingTickerCount === 0 && enteredVal > 0;
                     return (
                       <View key={key}>
