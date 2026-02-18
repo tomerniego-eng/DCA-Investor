@@ -9,6 +9,7 @@ import {
   Modal,
   Alert,
   Platform,
+  Keyboard,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons, Feather } from "@expo/vector-icons";
@@ -67,8 +68,13 @@ export default function SettingsScreen() {
   const [showEditAllocation, setShowEditAllocation] = useState(false);
   const [showEditHoldings, setShowEditHoldings] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
-  const [showAddAssetClass, setShowAddAssetClass] = useState(false);
+  const [addClassMode, setAddClassMode] = useState(false);
+  const [holdingsAddClassMode, setHoldingsAddClassMode] = useState(false);
   const [editNotifSettings, setEditNotifSettings] = useState<NotificationSettings>({ ...notificationSettings });
+  const [showCustomReminder, setShowCustomReminder] = useState(false);
+  const [customReminderValue, setCustomReminderValue] = useState("");
+  const [showCustomRebalance, setShowCustomRebalance] = useState(false);
+  const [customRebalanceValue, setCustomRebalanceValue] = useState("");
 
   const [editIncome, setEditIncome] = useState(profile?.afterTaxIncome?.toString() || "");
   const [editBrokerage, setEditBrokerage] = useState(profile?.brokerage || "");
@@ -141,9 +147,21 @@ export default function SettingsScreen() {
     await addAssetClass(def);
     setEditAlloc((prev) => ({ ...prev, [def.key]: 0 }));
     setAssetClassSearch("");
-    setShowAddAssetClass(false);
+    setAddClassMode(false);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
+
+  const handleAddAssetClassFromHoldings = async (def: AssetClassDef) => {
+    await addAssetClass(def);
+    setEditAlloc((prev) => ({ ...prev, [def.key]: 0 }));
+    setEditHoldingsStr((prev) => ({ ...prev, [def.key]: "" }));
+    setAssetClassSearch("");
+    setHoldingsAddClassMode(false);
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  };
+
+  const isCustomReminder = editNotifSettings.reminderHoursBefore > 0 && !DCA_REMINDER_OPTIONS.find(o => o.value === editNotifSettings.reminderHoursBefore);
+  const isCustomRebalance = editNotifSettings.rebalanceThreshold > 0 && !REBALANCE_THRESHOLD_OPTIONS.find(o => o.value === editNotifSettings.rebalanceThreshold);
 
   const handleRemoveAssetClass = async (key: string) => {
     if (DEFAULT_KEYS.includes(key)) return;
@@ -450,126 +468,134 @@ export default function SettingsScreen() {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Target Allocation</Text>
-              <Pressable onPress={() => setShowEditAllocation(false)}>
-                <Feather name="x" size={24} color={Colors.light.text} />
-              </Pressable>
-            </View>
-            <View style={styles.allocHeaderRow}>
-              <View style={[styles.totalBadge, allocTotal === 100 ? styles.totalOk : styles.totalWarn]}>
-                <Text style={[styles.totalText, allocTotal === 100 ? styles.totalTextOk : styles.totalTextWarn]}>
-                  Total: {allocTotal}%
-                </Text>
-              </View>
-              <Pressable
-                style={styles.addAssetBtn}
-                onPress={() => {
-                  setAssetClassSearch("");
-                  setShowAddAssetClass(true);
-                }}
-              >
-                <Feather name="plus" size={16} color={Colors.light.tint} />
-                <Text style={styles.addAssetBtnText}>Add Class</Text>
-              </Pressable>
-            </View>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              {assetClasses.map((c) => {
-                const key = c.key;
-                const isDefault = DEFAULT_KEYS.includes(key);
-                return (
-                  <View key={key} style={styles.allocRow}>
-                    <View style={styles.allocLabel}>
-                      <View style={[styles.allocDot, { backgroundColor: assetColors[key] }]} />
-                      <Text style={styles.allocLabelText}>{assetLabels[key]}</Text>
-                    </View>
-                    <View style={styles.allocActions}>
-                      <View style={styles.allocInputWrap}>
-                        <TextInput
-                          style={styles.allocInput}
-                          value={(editAlloc[key] ?? 0).toString()}
-                          onChangeText={(v) => {
-                            const num = parseInt(v) || 0;
-                            setEditAlloc((prev) => ({ ...prev, [key]: Math.min(num, 100) }));
-                          }}
-                          keyboardType="numeric"
-                          maxLength={3}
-                        />
-                        <Text style={styles.allocPercent}>%</Text>
-                      </View>
-                      {!isDefault && (
-                        <Pressable
-                          onPress={() => handleRemoveAssetClass(key)}
-                          style={styles.removeAssetBtn}
-                        >
-                          <Feather name="trash-2" size={14} color={Colors.light.danger} />
-                        </Pressable>
-                      )}
-                    </View>
+              {addClassMode ? (
+                <>
+                  <View style={styles.modalHeaderLeft}>
+                    <Pressable onPress={() => { setAddClassMode(false); setAssetClassSearch(""); }}>
+                      <Ionicons name="arrow-back" size={24} color={Colors.light.text} />
+                    </Pressable>
+                    <Text style={styles.modalTitle}>Add Asset Class</Text>
                   </View>
-                );
-              })}
-              <Pressable
-                style={[styles.saveBtn, allocTotal !== 100 && styles.saveBtnDisabled]}
-                onPress={saveAllocation}
-                disabled={allocTotal !== 100}
-              >
-                <Text style={styles.saveBtnText}>Save Allocation</Text>
-              </Pressable>
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
-
-      <Modal visible={showAddAssetClass} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Add Asset Class</Text>
-              <Pressable onPress={() => setShowAddAssetClass(false)}>
-                <Feather name="x" size={24} color={Colors.light.text} />
-              </Pressable>
-            </View>
-            <View style={styles.brokerSearchRow}>
-              <Feather name="search" size={16} color={Colors.light.gray300} />
-              <TextInput
-                style={styles.brokerSearchInput}
-                value={assetClassSearch}
-                onChangeText={setAssetClassSearch}
-                placeholder="Search asset classes..."
-                placeholderTextColor={Colors.light.gray300}
-                autoFocus
-              />
-              {assetClassSearch.length > 0 && (
-                <Pressable onPress={() => setAssetClassSearch("")}>
-                  <Feather name="x" size={16} color={Colors.light.gray300} />
-                </Pressable>
+                  <View />
+                </>
+              ) : (
+                <>
+                  <Text style={styles.modalTitle}>Target Allocation</Text>
+                  <Pressable onPress={() => { setShowEditAllocation(false); setAddClassMode(false); }}>
+                    <Feather name="x" size={24} color={Colors.light.text} />
+                  </Pressable>
+                </>
               )}
             </View>
-            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              {filteredAssetClasses.map((ac) => (
-                <Pressable
-                  key={ac.key}
-                  style={styles.assetClassOption}
-                  onPress={() => handleAddAssetClass(ac)}
-                >
-                  <View style={styles.assetClassInfo}>
-                    <View style={[styles.allocDot, { backgroundColor: ac.color }]} />
-                    <View>
-                      <Text style={styles.assetClassName}>{ac.label}</Text>
-                      {ac.description && (
-                        <Text style={styles.assetClassDesc}>{ac.description}</Text>
-                      )}
-                    </View>
+            {!addClassMode ? (
+              <>
+                <View style={styles.allocHeaderRow}>
+                  <View style={[styles.totalBadge, allocTotal === 100 ? styles.totalOk : styles.totalWarn]}>
+                    <Text style={[styles.totalText, allocTotal === 100 ? styles.totalTextOk : styles.totalTextWarn]}>
+                      Total: {allocTotal}%
+                    </Text>
                   </View>
-                  <Feather name="plus-circle" size={20} color={Colors.light.tint} />
-                </Pressable>
-              ))}
-              {assetClassSearch.length > 0 && filteredAssetClasses.length === 0 && (
-                <View style={styles.noResultsHint}>
-                  <Text style={styles.noResultsText}>No matching asset classes found</Text>
+                  <Pressable
+                    style={styles.addAssetBtn}
+                    onPress={() => {
+                      setAssetClassSearch("");
+                      setAddClassMode(true);
+                    }}
+                  >
+                    <Feather name="plus" size={16} color={Colors.light.tint} />
+                    <Text style={styles.addAssetBtnText}>Add Class</Text>
+                  </Pressable>
                 </View>
-              )}
-            </ScrollView>
+                <ScrollView showsVerticalScrollIndicator={false}>
+                  {assetClasses.map((c) => {
+                    const key = c.key;
+                    const isDefault = DEFAULT_KEYS.includes(key);
+                    return (
+                      <View key={key} style={styles.allocRow}>
+                        <View style={styles.allocLabel}>
+                          <View style={[styles.allocDot, { backgroundColor: assetColors[key] }]} />
+                          <Text style={styles.allocLabelText}>{assetLabels[key]}</Text>
+                        </View>
+                        <View style={styles.allocActions}>
+                          <View style={styles.allocInputWrap}>
+                            <TextInput
+                              style={styles.allocInput}
+                              value={(editAlloc[key] ?? 0).toString()}
+                              onChangeText={(v) => {
+                                const num = parseInt(v) || 0;
+                                setEditAlloc((prev) => ({ ...prev, [key]: Math.min(num, 100) }));
+                              }}
+                              keyboardType="numeric"
+                              maxLength={3}
+                            />
+                            <Text style={styles.allocPercent}>%</Text>
+                          </View>
+                          {!isDefault && (
+                            <Pressable
+                              onPress={() => handleRemoveAssetClass(key)}
+                              style={styles.removeAssetBtn}
+                            >
+                              <Feather name="trash-2" size={14} color={Colors.light.danger} />
+                            </Pressable>
+                          )}
+                        </View>
+                      </View>
+                    );
+                  })}
+                  <Pressable
+                    style={[styles.saveBtn, allocTotal !== 100 && styles.saveBtnDisabled]}
+                    onPress={saveAllocation}
+                    disabled={allocTotal !== 100}
+                  >
+                    <Text style={styles.saveBtnText}>Save Allocation</Text>
+                  </Pressable>
+                </ScrollView>
+              </>
+            ) : (
+              <>
+                <View style={styles.brokerSearchRow}>
+                  <Feather name="search" size={16} color={Colors.light.gray300} />
+                  <TextInput
+                    style={styles.brokerSearchInput}
+                    value={assetClassSearch}
+                    onChangeText={setAssetClassSearch}
+                    placeholder="Search asset classes..."
+                    placeholderTextColor={Colors.light.gray300}
+                    autoFocus
+                  />
+                  {assetClassSearch.length > 0 && (
+                    <Pressable onPress={() => setAssetClassSearch("")}>
+                      <Feather name="x" size={16} color={Colors.light.gray300} />
+                    </Pressable>
+                  )}
+                </View>
+                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                  {filteredAssetClasses.map((ac) => (
+                    <Pressable
+                      key={ac.key}
+                      style={styles.assetClassOption}
+                      onPress={() => handleAddAssetClass(ac)}
+                    >
+                      <View style={styles.assetClassInfo}>
+                        <View style={[styles.allocDot, { backgroundColor: ac.color }]} />
+                        <View>
+                          <Text style={styles.assetClassName}>{ac.label}</Text>
+                          {ac.description && (
+                            <Text style={styles.assetClassDesc}>{ac.description}</Text>
+                          )}
+                        </View>
+                      </View>
+                      <Feather name="plus-circle" size={20} color={Colors.light.tint} />
+                    </Pressable>
+                  ))}
+                  {assetClassSearch.length > 0 && filteredAssetClasses.length === 0 && (
+                    <View style={styles.noResultsHint}>
+                      <Text style={styles.noResultsText}>No matching asset classes found</Text>
+                    </View>
+                  )}
+                </ScrollView>
+              </>
+            )}
           </View>
         </View>
       </Modal>
@@ -578,49 +604,123 @@ export default function SettingsScreen() {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Holdings</Text>
-              <Pressable onPress={() => setShowEditHoldings(false)}>
-                <Feather name="x" size={24} color={Colors.light.text} />
-              </Pressable>
-            </View>
-            <Text style={styles.holdingsDesc}>
-              Enter the current value of your holdings in each asset class.
-            </Text>
-            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              {assetClasses.map((c) => {
-                const key = c.key;
-                return (
-                  <View key={key} style={styles.holdingRow}>
-                    <View style={styles.holdingLabel}>
-                      <View style={[styles.allocDot, { backgroundColor: assetColors[key] }]} />
-                      <Text style={styles.allocLabelText}>{assetLabels[key]}</Text>
-                    </View>
-                    <View style={styles.holdingInputWrap}>
-                      <Text style={styles.holdingCurr}>{curr}</Text>
-                      <TextInput
-                        style={styles.holdingInput}
-                        value={editHoldingsStr[key] ?? ""}
-                        onChangeText={(v) => {
-                          const cleaned = v.replace(/[^0-9.]/g, "");
-                          const parts = cleaned.split(".");
-                          const sanitized = parts.length > 2
-                            ? parts[0] + "." + parts.slice(1).join("")
-                            : cleaned;
-                          setEditHoldingsStr((prev) => ({ ...prev, [key]: sanitized }));
-                        }}
-                        keyboardType="decimal-pad"
-                        placeholder="0.00"
-                        placeholderTextColor={Colors.light.gray300}
-                        selectTextOnFocus
-                      />
-                    </View>
+              {holdingsAddClassMode ? (
+                <>
+                  <View style={styles.modalHeaderLeft}>
+                    <Pressable onPress={() => { setHoldingsAddClassMode(false); setAssetClassSearch(""); }}>
+                      <Ionicons name="arrow-back" size={24} color={Colors.light.text} />
+                    </Pressable>
+                    <Text style={styles.modalTitle}>Add Asset Class</Text>
                   </View>
-                );
-              })}
-              <Pressable style={styles.saveBtn} onPress={saveHoldings}>
-                <Text style={styles.saveBtnText}>Save Holdings</Text>
-              </Pressable>
-            </ScrollView>
+                  <View />
+                </>
+              ) : (
+                <>
+                  <Text style={styles.modalTitle}>Holdings</Text>
+                  <Pressable onPress={() => { setShowEditHoldings(false); setHoldingsAddClassMode(false); }}>
+                    <Feather name="x" size={24} color={Colors.light.text} />
+                  </Pressable>
+                </>
+              )}
+            </View>
+            {!holdingsAddClassMode ? (
+              <>
+                <View style={styles.allocHeaderRow}>
+                  <Text style={styles.holdingsDesc}>
+                    Enter the current value of your holdings in each asset class.
+                  </Text>
+                  <Pressable
+                    style={styles.addAssetBtn}
+                    onPress={() => {
+                      setAssetClassSearch("");
+                      setHoldingsAddClassMode(true);
+                    }}
+                  >
+                    <Feather name="plus" size={16} color={Colors.light.tint} />
+                    <Text style={styles.addAssetBtnText}>Add Class</Text>
+                  </Pressable>
+                </View>
+                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                  {assetClasses.map((c) => {
+                    const key = c.key;
+                    return (
+                      <View key={key} style={styles.holdingRow}>
+                        <View style={styles.holdingLabel}>
+                          <View style={[styles.allocDot, { backgroundColor: assetColors[key] }]} />
+                          <Text style={styles.allocLabelText}>{assetLabels[key]}</Text>
+                        </View>
+                        <View style={styles.holdingInputWrap}>
+                          <Text style={styles.holdingCurr}>{curr}</Text>
+                          <TextInput
+                            style={styles.holdingInput}
+                            value={editHoldingsStr[key] ?? ""}
+                            onChangeText={(v) => {
+                              const cleaned = v.replace(/[^0-9.]/g, "");
+                              const parts = cleaned.split(".");
+                              const sanitized = parts.length > 2
+                                ? parts[0] + "." + parts.slice(1).join("")
+                                : cleaned;
+                              setEditHoldingsStr((prev) => ({ ...prev, [key]: sanitized }));
+                            }}
+                            keyboardType="decimal-pad"
+                            placeholder="0.00"
+                            placeholderTextColor={Colors.light.gray300}
+                            selectTextOnFocus
+                          />
+                        </View>
+                      </View>
+                    );
+                  })}
+                  <Pressable style={styles.saveBtn} onPress={saveHoldings}>
+                    <Text style={styles.saveBtnText}>Save Holdings</Text>
+                  </Pressable>
+                </ScrollView>
+              </>
+            ) : (
+              <>
+                <View style={styles.brokerSearchRow}>
+                  <Feather name="search" size={16} color={Colors.light.gray300} />
+                  <TextInput
+                    style={styles.brokerSearchInput}
+                    value={assetClassSearch}
+                    onChangeText={setAssetClassSearch}
+                    placeholder="Search asset classes..."
+                    placeholderTextColor={Colors.light.gray300}
+                    autoFocus
+                  />
+                  {assetClassSearch.length > 0 && (
+                    <Pressable onPress={() => setAssetClassSearch("")}>
+                      <Feather name="x" size={16} color={Colors.light.gray300} />
+                    </Pressable>
+                  )}
+                </View>
+                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                  {filteredAssetClasses.map((ac) => (
+                    <Pressable
+                      key={ac.key}
+                      style={styles.assetClassOption}
+                      onPress={() => handleAddAssetClassFromHoldings(ac)}
+                    >
+                      <View style={styles.assetClassInfo}>
+                        <View style={[styles.allocDot, { backgroundColor: ac.color }]} />
+                        <View>
+                          <Text style={styles.assetClassName}>{ac.label}</Text>
+                          {ac.description && (
+                            <Text style={styles.assetClassDesc}>{ac.description}</Text>
+                          )}
+                        </View>
+                      </View>
+                      <Feather name="plus-circle" size={20} color={Colors.light.tint} />
+                    </Pressable>
+                  ))}
+                  {assetClassSearch.length > 0 && filteredAssetClasses.length === 0 && (
+                    <View style={styles.noResultsHint}>
+                      <Text style={styles.noResultsText}>No matching asset classes found</Text>
+                    </View>
+                  )}
+                </ScrollView>
+              </>
+            )}
           </View>
         </View>
       </Modal>
@@ -677,12 +777,13 @@ export default function SettingsScreen() {
                           styles.notifChip,
                           editNotifSettings.reminderHoursBefore === opt.value && styles.notifChipActive,
                         ]}
-                        onPress={() =>
+                        onPress={() => {
                           setEditNotifSettings((prev) => ({
                             ...prev,
                             reminderHoursBefore: opt.value,
-                          }))
-                        }
+                          }));
+                          setShowCustomReminder(false);
+                        }}
                       >
                         <Text
                           style={[
@@ -694,7 +795,36 @@ export default function SettingsScreen() {
                         </Text>
                       </Pressable>
                     ))}
+                    <Pressable
+                      style={[styles.notifChip, isCustomReminder && styles.notifChipActive]}
+                      onPress={() => setShowCustomReminder(!showCustomReminder)}
+                    >
+                      <Text style={[styles.notifChipText, isCustomReminder && styles.notifChipTextActive]}>
+                        {isCustomReminder ? `${editNotifSettings.reminderHoursBefore}h` : "Custom"}
+                      </Text>
+                    </Pressable>
                   </View>
+                  {showCustomReminder && (
+                    <View style={styles.customInputRow}>
+                      <TextInput
+                        style={styles.customInput}
+                        value={customReminderValue}
+                        onChangeText={setCustomReminderValue}
+                        placeholder="Hours"
+                        placeholderTextColor={Colors.light.gray300}
+                        keyboardType="numeric"
+                      />
+                      <Text style={styles.customInputLabel}>hours before</Text>
+                      <Pressable onPress={() => {
+                        const v = parseFloat(customReminderValue) || 1;
+                        setEditNotifSettings(prev => ({...prev, reminderHoursBefore: v}));
+                        setShowCustomReminder(false);
+                        Keyboard.dismiss();
+                      }}>
+                        <Ionicons name="checkmark-circle" size={24} color={Colors.light.tint} />
+                      </Pressable>
+                    </View>
+                  )}
                 </View>
               )}
 
@@ -740,12 +870,13 @@ export default function SettingsScreen() {
                           styles.notifChip,
                           editNotifSettings.rebalanceThreshold === opt.value && styles.notifChipActive,
                         ]}
-                        onPress={() =>
+                        onPress={() => {
                           setEditNotifSettings((prev) => ({
                             ...prev,
                             rebalanceThreshold: opt.value,
-                          }))
-                        }
+                          }));
+                          setShowCustomRebalance(false);
+                        }}
                       >
                         <Text
                           style={[
@@ -757,7 +888,36 @@ export default function SettingsScreen() {
                         </Text>
                       </Pressable>
                     ))}
+                    <Pressable
+                      style={[styles.notifChip, isCustomRebalance && styles.notifChipActive]}
+                      onPress={() => setShowCustomRebalance(!showCustomRebalance)}
+                    >
+                      <Text style={[styles.notifChipText, isCustomRebalance && styles.notifChipTextActive]}>
+                        {isCustomRebalance ? `${editNotifSettings.rebalanceThreshold}%` : "Custom"}
+                      </Text>
+                    </Pressable>
                   </View>
+                  {showCustomRebalance && (
+                    <View style={styles.customInputRow}>
+                      <TextInput
+                        style={styles.customInput}
+                        value={customRebalanceValue}
+                        onChangeText={setCustomRebalanceValue}
+                        placeholder="%"
+                        placeholderTextColor={Colors.light.gray300}
+                        keyboardType="numeric"
+                      />
+                      <Text style={styles.customInputLabel}>% threshold</Text>
+                      <Pressable onPress={() => {
+                        const v = parseFloat(customRebalanceValue) || 5;
+                        setEditNotifSettings(prev => ({...prev, rebalanceThreshold: v}));
+                        setShowCustomRebalance(false);
+                        Keyboard.dismiss();
+                      }}>
+                        <Ionicons name="checkmark-circle" size={24} color={Colors.light.tint} />
+                      </Pressable>
+                    </View>
+                  )}
                 </View>
               )}
 
@@ -1288,8 +1448,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: "DMSans_400Regular",
     color: Colors.light.textSecondary,
-    marginBottom: 16,
+    marginBottom: 0,
     lineHeight: 20,
+    flex: 1,
   },
   holdingRow: {
     flexDirection: "row",
@@ -1424,5 +1585,32 @@ const styles = StyleSheet.create({
   notifChipTextActive: {
     color: Colors.light.tintDark,
     fontFamily: "DMSans_600SemiBold",
+  },
+  modalHeaderLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  customInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 12,
+  },
+  customInput: {
+    width: 80,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: Colors.light.inputBg,
+    textAlign: "center",
+    fontSize: 15,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  customInputLabel: {
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+    flex: 1,
   },
 });

@@ -478,14 +478,14 @@ export default function InvestScreen() {
               {(schedFreq === "monthly" || schedFreq === "quarterly") && (
                 <>
                   <Text style={styles.fieldLabel}>Day of Month</Text>
-                  <View style={styles.dayMonthRow}>
-                    {[1, 5, 10, 15, 20, 25].map((d) => (
+                  <View style={styles.dayMonthGrid}>
+                    {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
                       <Pressable
                         key={d}
-                        style={[styles.dayChip, schedDay === d && styles.dayChipActive]}
+                        style={[styles.dayGridChip, schedDay === d && styles.dayGridChipActive]}
                         onPress={() => setSchedDay(d)}
                       >
-                        <Text style={[styles.dayChipText, schedDay === d && styles.dayChipTextActive]}>
+                        <Text style={[styles.dayGridChipText, schedDay === d && styles.dayGridChipTextActive]}>
                           {d}
                         </Text>
                       </Pressable>
@@ -897,6 +897,33 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 8,
     flexWrap: "wrap",
+  },
+  dayMonthGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  dayGridChip: {
+    width: 40,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: Colors.light.inputBg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dayGridChipActive: {
+    backgroundColor: Colors.light.emeraldMuted,
+    borderWidth: 1,
+    borderColor: Colors.light.tint,
+  },
+  dayGridChipText: {
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+  },
+  dayGridChipTextActive: {
+    color: Colors.light.tintDark,
+    fontFamily: "DMSans_600SemiBold",
   },
   saveBtn: {
     height: 52,

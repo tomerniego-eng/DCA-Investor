@@ -177,19 +177,19 @@ export default function DashboardScreen() {
         <View style={styles.statsRow}>
           <View style={styles.statCard}>
             <Text style={styles.statLabel}>Net Worth</Text>
-            <Text style={styles.statValue}>
+            <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
               {curr}{totalHoldings.toLocaleString()}
             </Text>
           </View>
           <View style={styles.statCard}>
             <Text style={styles.statLabel}>This Month</Text>
-            <Text style={styles.statValue}>
+            <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
               {curr}{totalInvestedThisMonth.toLocaleString()}
             </Text>
           </View>
           <View style={styles.statCard}>
             <Text style={styles.statLabel}>Completed</Text>
-            <Text style={styles.statValue}>{completedThisMonth}</Text>
+            <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{completedThisMonth}</Text>
           </View>
         </View>
 

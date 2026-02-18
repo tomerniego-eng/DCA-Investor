@@ -8,6 +8,7 @@ import {
   TextInput,
   Modal,
   Platform,
+  Keyboard,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons, Feather } from "@expo/vector-icons";
@@ -355,7 +356,7 @@ export default function BudgetScreen() {
       </ScrollView>
 
       <Modal visible={showConfigModal} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
+        <Pressable style={styles.modalOverlay} onPress={Keyboard.dismiss}>
           <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Expenditure Settings</Text>
@@ -364,6 +365,7 @@ export default function BudgetScreen() {
               </Pressable>
             </View>
 
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             <Text style={styles.fieldLabel}>Budget Mode</Text>
             <View style={styles.modeToggle}>
               <Pressable
@@ -424,8 +426,9 @@ export default function BudgetScreen() {
             <Pressable style={styles.saveBtn} onPress={saveConfig}>
               <Text style={styles.saveBtnText}>Save Settings</Text>
             </Pressable>
+            </ScrollView>
           </View>
-        </View>
+        </Pressable>
       </Modal>
 
       <Modal visible={showAddExpense} animationType="slide" transparent>
