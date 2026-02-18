@@ -4,13 +4,18 @@
 SteadyFolio is a mobile app for defensive investors to manage dollar-cost averaging (DCA) investment strategies, track target capital allocations across asset classes, and maintain spending budgets. Built with Expo/React Native.
 
 ## Recent Changes
-- 2026-02-18: Dynamic asset classes - users can add from 30+ searchable options or create custom classes; "Bank Account" renamed to "Cash (Savings)" with description distinguishing from HISA; asset classes stored as AssetClassDef[] with key/label/color/description
-- 2026-02-18: Searchable broker database (80+ brokers across Australia, US, Canada, UK, Europe, Asia, Crypto) with region filters in onboarding and settings
-- 2026-02-18: Budget restructure - BudgetConfig with expenditure mode (% of income or fixed), discretionary/non-discretionary percentage split; spending categories grouped by type
-- 2026-02-18: Enhanced notifications - DCA reminders (30min to 1 week), rebalance alerts (3-20% threshold), budget alerts (70-95% threshold)
-- 2026-02-18: Rebalancing calculations - dashboard and settings show dollar amounts needed to rebalance (+$X/-$X) alongside percentage deviation; AllocationBar shows compact deviation
-- 2026-02-17: Ticker allocation changed from percentages to dollar amounts; budget categories made optional; frequency labels; DCA schedule improvements
-- 2026-02-17: Expanded ticker database to 1054 tickers across 22 global exchanges
+- 2026-02-18: Multiple brokerages support - UserProfile.brokerages (string[]) with chip-based multi-select in onboarding and settings; backward compat migration from single brokerage
+- 2026-02-18: 50+ world currencies with unicode symbols; 9 income frequency options (daily through annually)
+- 2026-02-18: 19 new asset classes (MBS, ABS, structured products, convertible bonds, municipal bonds, TIPS, preferred stock, MLPs, SPACs, NFTs, farmland, private credit, etc.)
+- 2026-02-18: Default spending categories database (23 categories) with searchable "Browse Defaults" in budget edit modal
+- 2026-02-18: Delete confirmations (Alert popups) for DCA schedules, tickers, and investment log entries
+- 2026-02-18: removeInvestmentLog functionality to delete activity entries
+- 2026-02-18: "Log Investment" renamed to "Log to Activity" for clarity
+- 2026-02-18: Dynamic asset classes - users can add from 30+ searchable options or create custom classes
+- 2026-02-18: Searchable broker database (80+ brokers across Australia, US, Canada, UK, Europe, Asia, Crypto)
+- 2026-02-18: Budget restructure - BudgetConfig with expenditure mode (% of income or fixed), discretionary/non-discretionary split
+- 2026-02-18: Enhanced notifications - DCA reminders (30min-1wk), rebalance alerts (3-20%), budget alerts (70-95%)
+- 2026-02-18: Rebalancing calculations with +$X/-$X dollar amounts and percentage deviation
 - 2026-02-17: Initial build with onboarding, dashboard, DCA investing, budget tracking, and settings screens
 
 ## Architecture
