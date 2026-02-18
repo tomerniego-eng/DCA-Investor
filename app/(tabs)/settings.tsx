@@ -11,6 +11,7 @@ import {
   Platform,
   Keyboard,
 } from "react-native";
+import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
@@ -180,7 +181,7 @@ export default function SettingsScreen() {
         autoSyncUpdates.push({ id: matchingTickers[0].id, allocation: newVal });
       } else if (matchingTickers.length > 1) {
         discrepancies.push({ label: cls.label, assetKey, newVal, tickerSum, tickerCount: matchingTickers.length });
-      } else if (matchingTickers.length === 0 && newVal > 0) {
+      } else if (matchingTickers.length === 0) {
         discrepancies.push({ label: cls.label, assetKey, newVal, tickerSum: 0, tickerCount: 0 });
       }
     }
@@ -783,8 +784,8 @@ export default function SettingsScreen() {
                       .filter(([_, ak]) => ak === key)
                       .map(([st]) => st as SecurityType);
                     const matchingTickerCount = tickers.filter((t) => secTypesForKey.includes(t.securityType || "other")).length;
-                    const hasMismatch = !isNonTickerClass && Math.abs(tickerTotal - enteredVal) > 0.01 && (tickerTotal > 0 || (enteredVal > 0 && matchingTickerCount === 0));
-                    const noTickers = matchingTickerCount === 0 && enteredVal > 0;
+                    const hasMismatch = !isNonTickerClass && Math.abs(tickerTotal - enteredVal) > 0.01 && (tickerTotal > 0 || enteredVal > 0);
+                    const noTickers = matchingTickerCount === 0;
                     return (
                       <View key={key}>
                         <View style={styles.holdingRow}>
@@ -817,8 +818,8 @@ export default function SettingsScreen() {
                             <Feather name="alert-circle" size={12} color={Colors.light.accent} />
                             <Text style={styles.mismatchText}>
                               {noTickers
-                                ? `No ${assetLabels[key]?.toLowerCase()} tickers on Investments page`
-                                : `Ticker total: ${curr}${tickerTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                                ? `No ${assetLabels[key]?.toLowerCase()} tickers added yet — you can update them on the Investments page, or save without`
+                                : `Your ${matchingTickerCount} ticker${matchingTickerCount > 1 ? "s" : ""} total ${curr}${tickerTotal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} — update tickers on the Investments page to match`}
                             </Text>
                           </View>
                         )}
@@ -1130,47 +1131,57 @@ export default function SettingsScreen() {
       <Modal visible={!!holdingsMismatchInfo} animationType="fade" transparent>
         <View style={styles.modalOverlay}>
           <View style={[styles.mismatchModal, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
-            <Text style={styles.mismatchModalTitle}>Holdings Mismatch</Text>
+            <View style={styles.mismatchHeaderRow}>
+              <View style={styles.mismatchIconWrap}>
+                <Feather name="alert-triangle" size={20} color={Colors.light.accent} />
+              </View>
+              <Text style={styles.mismatchModalTitle}>Ticker Amounts Don't Match</Text>
+            </View>
             <ScrollView style={styles.mismatchModalScroll} showsVerticalScrollIndicator={false}>
+              <Text style={styles.mismatchExplainer}>
+                The holdings you entered differ from the ticker amounts on your Investments page. You can either update your tickers to match, or save these values without updating tickers.
+              </Text>
               {holdingsMismatchInfo?.discrepancies.map((d, i) => (
-                <View key={d.assetKey} style={[styles.mismatchItem, i > 0 && { marginTop: 12 }]}>
-                  <Text style={styles.mismatchItemTitle}>{d.label}</Text>
-                  <Text style={styles.mismatchItemDesc}>
-                    {d.tickerCount === 0
-                      ? `You entered ${curr}${d.newVal.toLocaleString()} but have no ${d.label.toLowerCase()} tickers on the Investments page.`
-                      : `You entered ${curr}${d.newVal.toLocaleString()} but your ${d.tickerCount} ticker${d.tickerCount > 1 ? "s" : ""} total ${curr}${d.tickerSum.toLocaleString()}.`}
-                  </Text>
+                <View key={d.assetKey} style={[styles.mismatchItem, i > 0 && { marginTop: 10 }]}>
+                  <View style={styles.mismatchItemHeader}>
+                    <View style={[styles.allocDot, { backgroundColor: assetColors[d.assetKey] }]} />
+                    <Text style={styles.mismatchItemTitle}>{d.label}</Text>
+                  </View>
+                  <View style={styles.mismatchCompare}>
+                    <View style={styles.mismatchCompareCol}>
+                      <Text style={styles.mismatchCompareLabel}>You entered</Text>
+                      <Text style={styles.mismatchCompareVal}>{curr}{d.newVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
+                    </View>
+                    <Feather name="arrow-right" size={14} color="rgba(255,255,255,0.3)" style={{ marginHorizontal: 8, marginTop: 14 }} />
+                    <View style={styles.mismatchCompareCol}>
+                      <Text style={styles.mismatchCompareLabel}>Tickers total</Text>
+                      <Text style={styles.mismatchCompareVal}>
+                        {d.tickerCount === 0
+                          ? "No tickers"
+                          : `${curr}${d.tickerSum.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                      </Text>
+                    </View>
+                  </View>
                 </View>
               ))}
-              <Text style={styles.mismatchPrompt}>
-                Save your entered values, or use the amounts from your tickers?
-              </Text>
             </ScrollView>
             <View style={styles.mismatchActions}>
               <Pressable
-                style={styles.mismatchCancelBtn}
-                onPress={() => setHoldingsMismatchInfo(null)}
-              >
-                <Text style={styles.mismatchCancelText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={styles.mismatchTickerBtn}
+                style={styles.mismatchUpdateBtn}
                 onPress={async () => {
                   if (!holdingsMismatchInfo) return;
-                  const tickerBased = { ...holdingsMismatchInfo.parsed };
-                  for (const d of holdingsMismatchInfo.discrepancies) {
-                    tickerBased[d.assetKey] = d.tickerSum;
-                  }
-                  await setActualHoldings(tickerBased);
+                  await setActualHoldings(holdingsMismatchInfo.parsed);
                   if (holdingsMismatchInfo.autoSyncUpdates.length > 0) {
                     await updateTickerAllocations(holdingsMismatchInfo.autoSyncUpdates);
                   }
                   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                   setHoldingsMismatchInfo(null);
                   setShowEditHoldings(false);
+                  router.navigate("/(tabs)/invest");
                 }}
               >
-                <Text style={styles.mismatchTickerText}>Use Ticker Values</Text>
+                <Feather name="arrow-right-circle" size={16} color={Colors.light.white} />
+                <Text style={styles.mismatchUpdateText}>Save & Update Tickers</Text>
               </Pressable>
               <Pressable
                 style={styles.mismatchSaveBtn}
@@ -1185,7 +1196,13 @@ export default function SettingsScreen() {
                   setShowEditHoldings(false);
                 }}
               >
-                <Text style={styles.mismatchSaveText}>Save Anyway</Text>
+                <Text style={styles.mismatchSaveText}>Save Without Updating Tickers</Text>
+              </Pressable>
+              <Pressable
+                style={styles.mismatchCancelBtn}
+                onPress={() => setHoldingsMismatchInfo(null)}
+              >
+                <Text style={styles.mismatchCancelText}>Cancel</Text>
               </Pressable>
             </View>
           </View>
@@ -1920,83 +1937,109 @@ const styles = StyleSheet.create({
     paddingTop: 24,
     paddingHorizontal: 20,
     marginHorizontal: 20,
-    maxHeight: "70%" as any,
+    maxHeight: "80%" as any,
+  },
+  mismatchHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 12,
+  },
+  mismatchIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "rgba(233,163,51,0.12)",
+    alignItems: "center",
+    justifyContent: "center",
   },
   mismatchModalTitle: {
-    fontSize: 18,
+    fontSize: 17,
     fontFamily: "DMSans_700Bold",
     color: Colors.light.text,
-    marginBottom: 16,
+    flex: 1,
+  },
+  mismatchExplainer: {
+    fontSize: 13,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    lineHeight: 19,
+    marginBottom: 14,
   },
   mismatchModalScroll: {
-    maxHeight: 200,
+    maxHeight: 260,
   },
   mismatchItem: {
     backgroundColor: Colors.light.cardBg,
-    borderRadius: 10,
+    borderRadius: 12,
     padding: 12,
-    borderLeftWidth: 3,
-    borderLeftColor: Colors.light.accent,
+  },
+  mismatchItemHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 8,
   },
   mismatchItemTitle: {
     fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  mismatchCompare: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+  },
+  mismatchCompareCol: {
+    flex: 1,
+  },
+  mismatchCompareLabel: {
+    fontSize: 11,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginBottom: 2,
+  },
+  mismatchCompareVal: {
+    fontSize: 14,
     fontFamily: "DMSans_700Bold",
     color: Colors.light.text,
-    marginBottom: 4,
-  },
-  mismatchItemDesc: {
-    fontSize: 13,
-    fontFamily: "DMSans_400Regular",
-    color: Colors.light.textSecondary,
-    lineHeight: 18,
-  },
-  mismatchPrompt: {
-    fontSize: 13,
-    fontFamily: "DMSans_400Regular",
-    color: Colors.light.textSecondary,
-    marginTop: 16,
-    marginBottom: 8,
   },
   mismatchActions: {
-    flexDirection: "row",
     gap: 8,
     marginTop: 16,
     marginBottom: 8,
   },
-  mismatchCancelBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 10,
-    backgroundColor: Colors.light.cardBg,
+  mismatchUpdateBtn: {
+    flexDirection: "row",
     alignItems: "center",
-  },
-  mismatchCancelText: {
-    fontSize: 13,
-    fontFamily: "DMSans_600SemiBold",
-    color: Colors.light.textSecondary,
-  },
-  mismatchTickerBtn: {
-    flex: 1,
-    paddingVertical: 12,
-    borderRadius: 10,
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 12,
     backgroundColor: Colors.light.tint,
-    alignItems: "center",
   },
-  mismatchTickerText: {
-    fontSize: 13,
+  mismatchUpdateText: {
+    fontSize: 14,
     fontFamily: "DMSans_600SemiBold",
     color: Colors.light.white,
   },
   mismatchSaveBtn: {
-    flex: 1,
     paddingVertical: 12,
-    borderRadius: 10,
-    backgroundColor: Colors.light.accent,
+    borderRadius: 12,
+    backgroundColor: Colors.light.cardBg,
     alignItems: "center",
   },
   mismatchSaveText: {
     fontSize: 13,
     fontFamily: "DMSans_600SemiBold",
-    color: Colors.light.text,
+    color: Colors.light.textSecondary,
+  },
+  mismatchCancelBtn: {
+    paddingVertical: 10,
+    alignItems: "center",
+  },
+  mismatchCancelText: {
+    fontSize: 13,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.gray300,
   },
 });
