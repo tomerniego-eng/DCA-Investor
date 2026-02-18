@@ -183,7 +183,7 @@ export default function DashboardScreen() {
             </Text>
           </View>
           <View style={styles.statCard}>
-            <Text style={styles.statLabel}>This Month</Text>
+            <Text style={styles.statLabel}>Invested</Text>
             <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>
               {curr}{totalInvestedThisMonth.toLocaleString()}
             </Text>

@@ -43,6 +43,7 @@ export default function InvestScreen() {
     removeDCASchedule,
     investmentLog,
     addInvestmentLog,
+    logDCAInvestment,
     updateInvestmentLog,
     removeInvestmentLog,
   } = useApp();
@@ -56,6 +57,7 @@ export default function InvestScreen() {
   const [schedDay, setSchedDay] = useState(1);
   const [schedDayOfWeek, setSchedDayOfWeek] = useState(1);
   const [schedTickerAllocs, setSchedTickerAllocs] = useState<DCATickerAllocation[]>([]);
+  const [schedTickerSearch, setSchedTickerSearch] = useState("");
 
   const [tickerAllocStr, setTickerAllocStr] = useState<Record<string, string>>({});
 
@@ -65,6 +67,23 @@ export default function InvestScreen() {
     const results = searchTickers(tickerSearch, selectedExchange, 50);
     return results.filter((t) => !tickers.find((ex) => ex.symbol === t.symbol));
   }, [tickerSearch, selectedExchange, tickers]);
+
+  const schedBrowseTickers = useMemo(() => {
+    if (!schedTickerSearch.trim()) {
+      return tickers;
+    }
+    const results = searchTickers(schedTickerSearch, "ALL", 30);
+    return results.map((r) => {
+      const existing = tickers.find((t) => t.symbol === r.symbol);
+      return existing || {
+        id: r.symbol + "_" + r.exchange,
+        symbol: r.symbol,
+        name: r.name,
+        allocation: 0,
+        securityType: (r.type || "stock") as SecurityType,
+      };
+    });
+  }, [schedTickerSearch, tickers]);
 
   const groupedTickers = useMemo(() => {
     const groups: Partial<Record<SecurityType, typeof tickers>> = {};
@@ -95,40 +114,11 @@ export default function InvestScreen() {
     setShowAddSchedule(false);
     setSchedAmount("");
     setSchedTickerAllocs([]);
+    setSchedTickerSearch("");
   };
 
   const handleLogInvestment = async (scheduleId: string) => {
-    const schedule = dcaSchedules.find((s) => s.id === scheduleId);
-    if (!schedule) return;
-
-    let tickerAmounts: { symbol: string; amount: number }[];
-    let logAmount: number;
-
-    if (schedule.tickerAllocations && schedule.tickerAllocations.length > 0) {
-      tickerAmounts = schedule.tickerAllocations.map((ta) => {
-        const found = tickers.find((t) => t.id === ta.tickerId);
-        return {
-          symbol: found ? found.symbol : ta.symbol,
-          amount: ta.value,
-        };
-      });
-      logAmount = tickerAmounts.reduce((s, t) => s + t.amount, 0) || schedule.amount;
-    } else {
-      tickerAmounts = tickers
-        .filter((t) => t.allocation > 0)
-        .map((t) => ({
-          symbol: t.symbol,
-          amount: t.allocation,
-        }));
-      logAmount = tickerTotal > 0 ? tickerTotal : schedule.amount;
-    }
-
-    await addInvestmentLog({
-      date: new Date().toISOString(),
-      amount: logAmount,
-      tickers: tickerAmounts,
-      status: "completed",
-    });
+    await logDCAInvestment(scheduleId);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
 
@@ -607,50 +597,76 @@ export default function InvestScreen() {
                 </>
               )}
 
-              {tickers.length > 0 && (
-                <>
-                  <Text style={styles.fieldLabel}>Ticker Allocations</Text>
-                  <View style={styles.schedTickerList}>
-                    {tickers.map((t) => {
-                      const alloc = schedTickerAllocs.find((a) => a.tickerId === t.id);
-                      const isChecked = !!alloc;
-                      return (
-                        <View key={t.id} style={styles.schedTickerItem}>
-                          <Pressable
-                            style={styles.schedTickerCheck}
-                            onPress={() => toggleSchedTicker(t.id, t.symbol)}
-                          >
-                            <View style={[styles.checkbox, isChecked && styles.checkboxChecked]}>
-                              {isChecked && <Ionicons name="checkmark" size={14} color={Colors.light.white} />}
-                            </View>
-                            <Text style={styles.schedTickerSymbol}>{t.symbol}</Text>
-                          </Pressable>
-                          {isChecked && (
-                            <View style={styles.schedTickerInputRow}>
-                              <Pressable
-                                style={styles.modeToggle}
-                                onPress={() => toggleSchedTickerMode(t.id)}
-                              >
-                                <Text style={styles.modeToggleText}>
-                                  {alloc!.mode === "fixed" ? curr : "%"}
-                                </Text>
-                              </Pressable>
-                              <TextInput
-                                style={styles.schedTickerInput}
-                                value={alloc!.value > 0 ? alloc!.value.toString() : ""}
-                                onChangeText={(v) => updateSchedTickerValue(t.id, v)}
-                                keyboardType="decimal-pad"
-                                placeholder="0"
-                                placeholderTextColor={Colors.light.gray300}
-                              />
-                            </View>
-                          )}
-                        </View>
-                      );
-                    })}
-                  </View>
-                </>
+              <Text style={styles.fieldLabel}>Ticker Allocations</Text>
+              <View style={styles.schedTickerSearchWrap}>
+                <Feather name="search" size={14} color={Colors.light.gray300} />
+                <TextInput
+                  style={styles.schedTickerSearchInput}
+                  value={schedTickerSearch}
+                  onChangeText={setSchedTickerSearch}
+                  placeholder="Search all tickers..."
+                  placeholderTextColor={Colors.light.gray300}
+                />
+                {schedTickerSearch.length > 0 && (
+                  <Pressable onPress={() => setSchedTickerSearch("")}>
+                    <Ionicons name="close-circle" size={16} color={Colors.light.gray300} />
+                  </Pressable>
+                )}
+              </View>
+              {schedTickerAllocs.length > 0 && (
+                <View style={styles.schedSelectedBadges}>
+                  {schedTickerAllocs.map((ta) => (
+                    <View key={ta.tickerId} style={styles.schedSelectedBadge}>
+                      <Text style={styles.schedSelectedBadgeText}>{ta.symbol}</Text>
+                      <Pressable onPress={() => toggleSchedTicker(ta.tickerId, ta.symbol)}>
+                        <Ionicons name="close" size={12} color={Colors.light.tintDark} />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
               )}
+              <View style={styles.schedTickerList}>
+                {schedBrowseTickers.map((t) => {
+                  const alloc = schedTickerAllocs.find((a) => a.tickerId === t.id);
+                  const isChecked = !!alloc;
+                  return (
+                    <View key={t.id} style={styles.schedTickerItem}>
+                      <Pressable
+                        style={styles.schedTickerCheck}
+                        onPress={() => toggleSchedTicker(t.id, t.symbol)}
+                      >
+                        <View style={[styles.checkbox, isChecked && styles.checkboxChecked]}>
+                          {isChecked && <Ionicons name="checkmark" size={14} color={Colors.light.white} />}
+                        </View>
+                        <View>
+                          <Text style={styles.schedTickerSymbol}>{t.symbol}</Text>
+                          <Text style={styles.schedTickerName}>{t.name}</Text>
+                        </View>
+                      </Pressable>
+                      {isChecked && (
+                        <View style={styles.schedTickerInputRow}>
+                          <Pressable
+                            style={styles.modeToggle}
+                            onPress={() => toggleSchedTickerMode(t.id)}
+                          >
+                            <Text style={styles.modeToggleText}>
+                              {alloc!.mode === "fixed" ? curr : "%"}
+                            </Text>
+                          </Pressable>
+                          <TextInput
+                            style={styles.schedTickerInput}
+                            value={alloc!.value > 0 ? alloc!.value.toString() : ""}
+                            onChangeText={(v) => updateSchedTickerValue(t.id, v)}
+                            keyboardType="decimal-pad"
+                            placeholder="0"
+                            placeholderTextColor={Colors.light.gray300}
+                          />
+                        </View>
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
 
               <Pressable
                 style={[styles.saveBtn, (!schedAmount || parseFloat(schedAmount) <= 0) && styles.saveBtnDisabled]}
@@ -1133,8 +1149,51 @@ const styles = StyleSheet.create({
     color: Colors.light.tintDark,
     fontFamily: "DMSans_600SemiBold",
   },
+  schedTickerSearchWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: Colors.light.inputBg,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 8,
+  },
+  schedTickerSearchInput: {
+    flex: 1,
+    fontSize: 14,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.text,
+  },
+  schedSelectedBadges: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginBottom: 8,
+  },
+  schedSelectedBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: Colors.light.emeraldMuted,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  schedSelectedBadgeText: {
+    fontSize: 12,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.tintDark,
+  },
+  schedTickerName: {
+    fontSize: 11,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginTop: 1,
+  },
   schedTickerList: {
     gap: 8,
+    maxHeight: 240,
   },
   schedTickerItem: {
     flexDirection: "row",
