@@ -16,6 +16,9 @@ const KEYS = {
   ASSET_CLASSES: "steadyfolio_asset_classes",
   BUDGET_CONFIG: "steadyfolio_budget_config",
   UNSYNCED_HOLDING_KEYS: "steadyfolio_unsynced_holding_keys",
+  TARGET_ALLOCATIONS_ENABLED: "steadyfolio_target_alloc_enabled",
+  RECONCILIATION_TOLERANCE: "steadyfolio_recon_tolerance",
+  ACKNOWLEDGED_DISCREPANCIES: "steadyfolio_acknowledged_discrepancies",
 };
 
 // ─── Income Frequency ────────────────────────────────────────────────────────
@@ -404,6 +407,14 @@ export function formatReminderLabel(value: number, unit: ReminderUnit): string {
   return `${value} ${unit}`;
 }
 
+export const RECONCILIATION_TOLERANCE_OPTIONS = [
+  { label: "Exact (0)", value: 0 },
+  { label: "5", value: 5 },
+  { label: "10", value: 10 },
+  { label: "50", value: 50 },
+  { label: "Custom", value: -1 },
+];
+
 export const REBALANCE_THRESHOLD_OPTIONS = [
   { label: "3%", value: 3 },
   { label: "5%", value: 5 },
@@ -771,6 +782,21 @@ export const AppStorage = {
     getItem<string[]>(KEYS.UNSYNCED_HOLDING_KEYS, []),
   setUnsyncedHoldingKeys: (keys: string[]) =>
     setItem(KEYS.UNSYNCED_HOLDING_KEYS, keys),
+
+  getTargetAllocationsEnabled: () =>
+    getItem<boolean>(KEYS.TARGET_ALLOCATIONS_ENABLED, true),
+  setTargetAllocationsEnabled: (v: boolean) =>
+    setItem(KEYS.TARGET_ALLOCATIONS_ENABLED, v),
+
+  getReconciliationTolerance: () =>
+    getItem<number>(KEYS.RECONCILIATION_TOLERANCE, 0),
+  setReconciliationTolerance: (v: number) =>
+    setItem(KEYS.RECONCILIATION_TOLERANCE, v),
+
+  getAcknowledgedDiscrepancies: () =>
+    getItem<string[]>(KEYS.ACKNOWLEDGED_DISCREPANCIES, []),
+  setAcknowledgedDiscrepancies: (keys: string[]) =>
+    setItem(KEYS.ACKNOWLEDGED_DISCREPANCIES, keys),
 
   clearAll: () => AsyncStorage.multiRemove(Object.values(KEYS)),
 };

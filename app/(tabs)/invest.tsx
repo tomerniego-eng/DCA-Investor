@@ -15,7 +15,7 @@ import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
 import { useApp } from "@/lib/AppContext";
-import { DCAFrequency, InvestmentLogEntry, DCATickerAllocation, SECURITY_TYPE_LABELS, SecurityType, getAssetKeyForTicker, computeTickerTotalsByAssetKey } from "@/lib/storage";
+import { DCAFrequency, InvestmentLogEntry, DCATickerAllocation, SECURITY_TYPE_LABELS, SecurityType, Ticker, getAssetKeyForTicker, computeTickerTotalsByAssetKey } from "@/lib/storage";
 import { searchTickers, EXCHANGES, getExchangeTickerCount } from "@/lib/tickers";
 
 const FREQ_OPTIONS: { label: string; value: DCAFrequency }[] = [
@@ -57,6 +57,8 @@ export default function InvestScreen() {
     reconciliationTargets,
     clearReconciliation,
     setActualHoldings,
+    acknowledgeDiscrepancy,
+    acknowledgedDiscrepancies,
   } = useApp();
 
   const [showAddTicker, setShowAddTicker] = useState(false);
@@ -77,6 +79,7 @@ export default function InvestScreen() {
     keys: string[];
     details: { assetKey: string; label: string; holdingVal: number; tickerTotal: number }[];
   } | null>(null);
+  const [tickerDeleteConfirm, setTickerDeleteConfirm] = useState<{ ticker: Ticker } | null>(null);
 
   useEffect(() => {
     setTickerAllocStr((prev) => {
@@ -96,6 +99,7 @@ export default function InvestScreen() {
     const affectedKeys: string[] = [];
     const details: { assetKey: string; label: string; holdingVal: number; tickerTotal: number }[] = [];
     for (const key of unsyncedHoldingKeys) {
+      if (acknowledgedDiscrepancies.includes(key)) continue;
       const tickerTotal = totals[key] || 0;
       if (tickerTotal > 0) {
         const holdingVal = actualHoldings[key] || 0;
@@ -113,7 +117,7 @@ export default function InvestScreen() {
     if (affectedKeys.length > 0 && !holdingSyncPrompt) {
       setHoldingSyncPrompt({ keys: affectedKeys, details });
     }
-  }, [tickers, unsyncedHoldingKeys, actualHoldings, assetLabels, assetClasses]);
+  }, [tickers, unsyncedHoldingKeys, actualHoldings, assetLabels, assetClasses, acknowledgedDiscrepancies]);
 
   const tickerTotal = useMemo(() => tickers.reduce((s, t) => s + t.allocation, 0), [tickers]);
 
@@ -397,14 +401,7 @@ export default function InvestScreen() {
                           <Pressable
                             onPress={() => {
                               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                              Alert.alert(
-                                "Remove Ticker",
-                                `Remove ${ticker.symbol} from your portfolio?`,
-                                [
-                                  { text: "Cancel", style: "cancel" },
-                                  { text: "Remove", style: "destructive", onPress: () => removeTicker(ticker.id) },
-                                ]
-                              );
+                              setTickerDeleteConfirm({ ticker });
                             }}
                           >
                             <Feather name="x" size={18} color={Colors.light.danger} />
@@ -488,11 +485,12 @@ export default function InvestScreen() {
                 )}
                 <View style={styles.scheduleBottom}>
                   <Pressable
-                    style={styles.logBtn}
-                    onPress={() => handleLogInvestment(schedule.id)}
+                    style={[styles.logBtn, !schedule.active && styles.logBtnDisabled]}
+                    onPress={() => { if (schedule.active) handleLogInvestment(schedule.id); }}
+                    disabled={!schedule.active}
                   >
-                    <Ionicons name="checkmark-circle" size={16} color={Colors.light.tint} />
-                    <Text style={styles.logBtnText}>Log to Activity</Text>
+                    <Ionicons name="checkmark-circle" size={16} color={schedule.active ? Colors.light.tint : Colors.light.gray300} />
+                    <Text style={[styles.logBtnText, !schedule.active && styles.logBtnTextDisabled]}>Log to Activity</Text>
                   </Pressable>
                   <Pressable
                     onPress={() => {
@@ -856,6 +854,63 @@ export default function InvestScreen() {
         </View>
       </Modal>
 
+      <Modal visible={!!tickerDeleteConfirm} animationType="fade" transparent>
+        <View style={styles.syncModalOverlay}>
+          <View style={[styles.syncModal, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
+            <View style={styles.syncModalHeader}>
+              <View style={[styles.syncModalIconWrap, { backgroundColor: "rgba(255,107,107,0.12)" }]}>
+                <Feather name="trash-2" size={18} color={Colors.light.danger} />
+              </View>
+              <Text style={styles.syncModalTitle}>Remove {tickerDeleteConfirm?.ticker.symbol}?</Text>
+            </View>
+            <Text style={styles.syncModalDesc}>
+              This ticker has {curr}{tickerDeleteConfirm?.ticker.allocation.toLocaleString()} allocated. How would you like to handle your holdings?
+            </Text>
+            <View style={styles.syncModalActions}>
+              <Pressable
+                style={[styles.syncModalUpdateBtn, { backgroundColor: Colors.light.danger }]}
+                onPress={async () => {
+                  if (!tickerDeleteConfirm) return;
+                  await removeTicker(tickerDeleteConfirm.ticker.id);
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  setTickerDeleteConfirm(null);
+                }}
+              >
+                <Feather name="trash-2" size={16} color={Colors.light.white} />
+                <Text style={styles.syncModalUpdateText}>Delete & Sync Holdings</Text>
+              </Pressable>
+              <Pressable
+                style={styles.syncModalUpdateBtn}
+                onPress={async () => {
+                  if (!tickerDeleteConfirm) return;
+                  const ticker = tickerDeleteConfirm.ticker;
+                  const assetKey = getAssetKeyForTicker(ticker);
+                  const allocationAmount = ticker.allocation;
+                  await removeTicker(ticker.id);
+                  if (assetKey && allocationAmount > 0) {
+                    const restored = { ...actualHoldings };
+                    restored[assetKey] = (restored[assetKey] || 0) + allocationAmount;
+                    await setActualHoldings(restored);
+                    await acknowledgeDiscrepancy([assetKey]);
+                  }
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  setTickerDeleteConfirm(null);
+                }}
+              >
+                <Feather name="minus-circle" size={16} color={Colors.light.white} />
+                <Text style={styles.syncModalUpdateText}>Delete Ticker Only</Text>
+              </Pressable>
+              <Pressable
+                style={styles.syncModalKeepBtn}
+                onPress={() => setTickerDeleteConfirm(null)}
+              >
+                <Text style={styles.syncModalKeepText}>Cancel</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       <Modal visible={!!holdingSyncPrompt} animationType="fade" transparent>
         <View style={styles.syncModalOverlay}>
           <View style={[styles.syncModal, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
@@ -1166,6 +1221,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: "DMSans_600SemiBold",
     color: Colors.light.tintDark,
+  },
+  logBtnDisabled: {
+    backgroundColor: Colors.light.gray100,
+    opacity: 0.6,
+  },
+  logBtnTextDisabled: {
+    color: Colors.light.gray300,
   },
   logEntry: {
     flexDirection: "row",

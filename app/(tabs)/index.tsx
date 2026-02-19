@@ -83,6 +83,7 @@ export default function DashboardScreen() {
     assetLabels,
     assetColors,
     budgetConfig,
+    targetAllocationsEnabled,
   } = useApp();
 
   const ringSegments = useMemo(() => {
@@ -215,30 +216,32 @@ export default function DashboardScreen() {
           </View>
         )}
 
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Target Allocation</Text>
-          <View style={styles.chartRow}>
-            <RingChart segments={ringSegments} size={140} strokeWidth={12}>
-              <Text style={styles.chartCenter}>
-                {allocationKeys.filter((k) => (allocation[k] || 0) > 0).length}
-              </Text>
-              <Text style={styles.chartCenterSub}>classes</Text>
-            </RingChart>
-            <View style={styles.legendCol}>
-              {allocationKeys.map((key) =>
-                (allocation[key] || 0) > 0 ? (
-                  <View key={key} style={styles.legendItem}>
-                    <View style={[styles.legendDot, { backgroundColor: assetColors[key] || "#6B7785" }]} />
-                    <Text style={styles.legendLabel}>{assetLabels[key] || key}</Text>
-                    <Text style={styles.legendValue}>{allocation[key]}%</Text>
-                  </View>
-                ) : null
-              )}
+        {targetAllocationsEnabled && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Target Allocation</Text>
+            <View style={styles.chartRow}>
+              <RingChart segments={ringSegments} size={140} strokeWidth={12}>
+                <Text style={styles.chartCenter}>
+                  {allocationKeys.filter((k) => (allocation[k] || 0) > 0).length}
+                </Text>
+                <Text style={styles.chartCenterSub}>classes</Text>
+              </RingChart>
+              <View style={styles.legendCol}>
+                {allocationKeys.map((key) =>
+                  (allocation[key] || 0) > 0 ? (
+                    <View key={key} style={styles.legendItem}>
+                      <View style={[styles.legendDot, { backgroundColor: assetColors[key] || "#6B7785" }]} />
+                      <Text style={styles.legendLabel}>{assetLabels[key] || key}</Text>
+                      <Text style={styles.legendValue}>{allocation[key]}%</Text>
+                    </View>
+                  ) : null
+                )}
+              </View>
             </View>
           </View>
-        </View>
+        )}
 
-        {totalHoldings > 0 && actualPercentages && (
+        {totalHoldings > 0 && actualPercentages && targetAllocationsEnabled && (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Current vs Target</Text>
             {allocationKeys.map((key) => {
@@ -277,6 +280,28 @@ export default function DashboardScreen() {
                     {dollarDev > 0 && <Text style={styles.rebalanceHint}>overweight</Text>}
                     {dollarDev < 0 && <Text style={[styles.rebalanceHint, { color: Colors.light.tintDark }]}>underweight</Text>}
                   </View>
+                </View>
+              );
+            })}
+          </View>
+        )}
+
+        {totalHoldings > 0 && actualPercentages && !targetAllocationsEnabled && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Portfolio Breakdown</Text>
+            {allocationKeys.map((key) => {
+              const holdingAmt = actualHoldings[key] || 0;
+              const actualPct = actualPercentages[key] || 0;
+              if (holdingAmt <= 0) return null;
+
+              return (
+                <View key={key} style={styles.breakdownRow}>
+                  <View style={[styles.legendDot, { backgroundColor: assetColors[key] || "#6B7785" }]} />
+                  <Text style={styles.breakdownLabel}>{assetLabels[key] || key}</Text>
+                  <Text style={styles.breakdownAmount}>
+                    {curr}{holdingAmt.toLocaleString()}
+                  </Text>
+                  <Text style={styles.breakdownPct}>{actualPct.toFixed(1)}%</Text>
                 </View>
               );
             })}
@@ -624,5 +649,32 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: "DMSans_600SemiBold",
     color: Colors.light.tintDark,
+  },
+  breakdownRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.cardBorder,
+  },
+  breakdownLabel: {
+    flex: 1,
+    fontSize: 14,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.text,
+  },
+  breakdownAmount: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+    marginRight: 8,
+  },
+  breakdownPct: {
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+    minWidth: 45,
+    textAlign: "right" as const,
   },
 });

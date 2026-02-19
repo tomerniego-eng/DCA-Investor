@@ -1,0 +1,57 @@
+I need to implement a major update to the app's state management, UI flows, and feature toggles regarding how asset class "Holdings", granular "Tickers", and "Target Allocations" interact.
+
+Please implement the following comprehensive logic updates:
+
+1. Optional Target Asset Allocations (New Feature)
+
+Feature: Allow users to opt-out of setting Target Allocations entirely. Some users just want to track absolute values without percentage targets.
+
+Setup Flow: On the initial onboarding/setup screen, add a "Skip Targets" option when asking for asset allocation percentages.
+
+Settings Toggle: Add a toggle in Settings (e.g., "Enable Target Allocations").
+
+UI Adaptation (If Disabled): If Target Allocations are off, hide the Target Allocation pie chart from the Dashboard. In the Portfolio Breakdown list, remove any "Target %" progress bars and "Overweight/Underweight" indicators. Just display the Asset Class, the total monetary value, and its actual percentage of the total net worth.
+
+2. Top-Down Reconciliation & The "Zero Ticker" Bug
+
+Context: When a user manually updates a holding amount in Settings > Holdings for a tradeable asset class (Stocks, Crypto, Bonds, Real Estate, Commodities), it must check against the sum of individual tickers on the Investments page.
+
+Fix: Ensure this discrepancy check triggers even if the ticker array for that asset class is empty (treat empty as 0). If the user enters a Holding amount > 0 and no tickers exist, trigger the "Holding Discrepancy" modal.
+
+3. Discrepancy Tolerance Setting
+
+Feature: Add a "Reconciliation Tolerance" setting in the app to prevent fractional share rounding from constantly triggering warnings.
+
+Options: Let the user select an acceptable discrepancy limit in their chosen base currency (e.g., 0, 5, 10, 50) and include a "Custom" numeric input.
+
+Logic: The discrepancy modal should only trigger if Math.abs([New Holding Total] - [Sum of Current Tickers]) > UserTolerance.
+
+4. The "Dismiss/Proceed Anyway" Flow & State Flag
+
+UI Update: If the discrepancy modal triggers, add a secondary button: "Proceed without aligning".
+
+Warning Text: Add this warning to the modal: "Note: If you proceed without reconciling, your Dashboard Net Worth and charts will be calculated using your top-level Holdings Settings, not your Investments page aggregates."
+
+State Flag: If the user clicks "Proceed without aligning", close the modal and set an isDiscrepancyAcknowledged state flag for that asset class. This prevents the modal from repeatedly triggering on tab navigation. It should only re-trigger if the user manually changes the top-level Holding amount again.
+
+5. Bottom-Up Sync During an Acknowledged Discrepancy
+
+Logic Update: If an acknowledged discrepancy exists (e.g., Holdings = 25,000, Tickers = 20,000) and the user logs a new transaction (e.g., +1,000 to a ticker), do not overwrite the top-level Holdings with the strict ticker sum (21,000).
+
+Instead, add the transaction delta to the top-level Holdings (New Holdings = 25,000 + 1,000 = 26,000), preserving the original numerical offset.
+
+6. New Ticker Deletion Flow
+
+Feature: When a user deletes a ticker (or a specific ticker's logged amount) from the Investments page, do not automatically subtract it from the top-level Holdings without asking.
+
+UI Prompt: Surface a confirmation modal:
+
+Option A ("Delete & Sync"): Remove the ticker AND subtract its value from the top-level Holdings.
+
+Option B ("Delete Ticker Only"): Remove the ticker, but leave the top-level Holdings amount exactly as it is (intentionally creating a discrepancy).
+
+7. Disable Logging for Paused DCA Schedules
+
+UI Fix: On the Investments page, if a specific DCA schedule's status is toggled to 'Paused', the "Log to Activity" button for that schedule must be completely disabled (unclickable and visually greyed out).
+
+Please review my current state management approach (Redux/Context/Local) and provide the complete code changes required to implement these features smoothly.

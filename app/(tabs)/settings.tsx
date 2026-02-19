@@ -10,6 +10,7 @@ import {
   Alert,
   Platform,
   Keyboard,
+  Switch,
 } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -46,6 +47,7 @@ import {
   SecurityType,
   ASSET_CLASSES_WITHOUT_TICKERS,
   AppStorage,
+  RECONCILIATION_TOLERANCE_OPTIONS,
 } from "@/lib/storage";
 import { reloadAppAsync } from "expo";
 
@@ -75,6 +77,11 @@ export default function SettingsScreen() {
     syncTickerHoldings,
     addUnsyncedHoldingKeys,
     setReconciliationTargets,
+    targetAllocationsEnabled,
+    setTargetAllocationsEnabled,
+    reconciliationTolerance,
+    setReconciliationTolerance,
+    acknowledgeDiscrepancy,
   } = useApp();
 
   const [showEditProfile, setShowEditProfile] = useState(false);
@@ -86,6 +93,9 @@ export default function SettingsScreen() {
   const [editNotifSettings, setEditNotifSettings] = useState<NotificationSettings>({ ...notificationSettings });
   const [showCustomRebalance, setShowCustomRebalance] = useState(false);
   const [customRebalanceValue, setCustomRebalanceValue] = useState("");
+  const [showToleranceChips, setShowToleranceChips] = useState(false);
+  const [showCustomTolerance, setShowCustomTolerance] = useState(false);
+  const [customToleranceValue, setCustomToleranceValue] = useState("");
   const [holdingsMismatchInfo, setHoldingsMismatchInfo] = useState<{
     parsed: ActualHoldings;
     discrepancies: { label: string; assetKey: string; newVal: number; tickerSum: number }[];
@@ -176,10 +186,10 @@ export default function SettingsScreen() {
 
         const secTypes = reverseMap[assetKey] || [];
         const matchingTickers = tickers.filter((t) => secTypes.includes(t.securityType || "other"));
-        if (matchingTickers.length === 0) continue;
 
         const tickerSum = matchingTickers.reduce((s, t) => s + t.allocation, 0);
-        if (Math.abs(newVal - tickerSum) < 0.02) continue;
+        const effectiveTolerance = reconciliationTolerance === 0 ? 0.02 : reconciliationTolerance;
+        if (Math.abs(newVal - tickerSum) < effectiveTolerance) continue;
 
         discrepancies.push({ label: cls.label, assetKey, newVal, tickerSum });
       }
@@ -279,29 +289,31 @@ export default function SettingsScreen() {
           </View>
         </Pressable>
 
-        <Pressable
-          style={styles.card}
-          onPress={() => {
-            setEditAlloc({ ...allocation });
-            setShowEditAllocation(true);
-          }}
-        >
-          <View style={styles.cardRow}>
-            <View style={styles.cardIcon}>
-              <Ionicons name="pie-chart" size={18} color={Colors.light.accent} />
+        {targetAllocationsEnabled && (
+          <Pressable
+            style={styles.card}
+            onPress={() => {
+              setEditAlloc({ ...allocation });
+              setShowEditAllocation(true);
+            }}
+          >
+            <View style={styles.cardRow}>
+              <View style={styles.cardIcon}>
+                <Ionicons name="pie-chart" size={18} color={Colors.light.accent} />
+              </View>
+              <View style={styles.cardInfo}>
+                <Text style={styles.cardLabel}>Target Allocation</Text>
+                <Text style={styles.cardDesc}>
+                  {assetClasses
+                    .filter((c) => allocation[c.key] > 0)
+                    .map((c) => `${assetLabels[c.key]} ${allocation[c.key]}%`)
+                    .join(", ")}
+                </Text>
+              </View>
+              <Feather name="chevron-right" size={18} color={Colors.light.gray300} />
             </View>
-            <View style={styles.cardInfo}>
-              <Text style={styles.cardLabel}>Target Allocation</Text>
-              <Text style={styles.cardDesc}>
-                {assetClasses
-                  .filter((c) => allocation[c.key] > 0)
-                  .map((c) => `${assetLabels[c.key]} ${allocation[c.key]}%`)
-                  .join(", ")}
-              </Text>
-            </View>
-            <Feather name="chevron-right" size={18} color={Colors.light.gray300} />
-          </View>
-        </Pressable>
+          </Pressable>
+        )}
 
         <Pressable
           style={styles.card}
@@ -356,6 +368,103 @@ export default function SettingsScreen() {
             <Feather name="chevron-right" size={18} color={Colors.light.gray300} />
           </View>
         </Pressable>
+
+        <View style={styles.card}>
+          <View style={styles.cardRow}>
+            <View style={styles.cardIcon}>
+              <Ionicons name="options-outline" size={18} color={Colors.light.tint} />
+            </View>
+            <View style={styles.cardInfo}>
+              <Text style={styles.cardLabel}>Enable Target Allocations</Text>
+              <Text style={styles.cardDesc}>
+                {targetAllocationsEnabled ? "Target allocation tracking is on" : "Target allocation tracking is off"}
+              </Text>
+            </View>
+            <Switch
+              value={targetAllocationsEnabled}
+              onValueChange={(v) => setTargetAllocationsEnabled(v)}
+              trackColor={{ false: Colors.light.gray200, true: Colors.light.tint }}
+              thumbColor={Colors.light.white}
+            />
+          </View>
+        </View>
+
+        <Pressable
+          style={styles.card}
+          onPress={() => setShowToleranceChips(!showToleranceChips)}
+        >
+          <View style={styles.cardRow}>
+            <View style={styles.cardIcon}>
+              <Ionicons name="git-compare-outline" size={18} color="#3498DB" />
+            </View>
+            <View style={styles.cardInfo}>
+              <Text style={styles.cardLabel}>Reconciliation Tolerance</Text>
+              <Text style={styles.cardDesc}>
+                {reconciliationTolerance === 0
+                  ? "Exact match"
+                  : `${curr}${reconciliationTolerance.toLocaleString()}`}
+              </Text>
+            </View>
+            <Feather name={showToleranceChips ? "chevron-down" : "chevron-right"} size={18} color={Colors.light.gray300} />
+          </View>
+        </Pressable>
+
+        {showToleranceChips && (
+          <View style={styles.card}>
+            <View style={styles.notifChipsRow}>
+              {RECONCILIATION_TOLERANCE_OPTIONS.map((opt) => {
+                const isCustomOption = opt.value === -1;
+                const isActive = isCustomOption
+                  ? showCustomTolerance || (reconciliationTolerance > 0 && !RECONCILIATION_TOLERANCE_OPTIONS.some(o => o.value === reconciliationTolerance && o.value !== -1))
+                  : reconciliationTolerance === opt.value;
+                return (
+                  <Pressable
+                    key={opt.label}
+                    style={[styles.notifChip, isActive && styles.notifChipActive]}
+                    onPress={() => {
+                      if (isCustomOption) {
+                        setShowCustomTolerance(true);
+                        setCustomToleranceValue(reconciliationTolerance > 0 ? reconciliationTolerance.toString() : "");
+                      } else {
+                        setReconciliationTolerance(opt.value);
+                        setShowCustomTolerance(false);
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                      }
+                    }}
+                  >
+                    <Text style={[styles.notifChipText, isActive && styles.notifChipTextActive]}>
+                      {isCustomOption && !showCustomTolerance && reconciliationTolerance > 0 && !RECONCILIATION_TOLERANCE_OPTIONS.some(o => o.value === reconciliationTolerance && o.value !== -1)
+                        ? `${curr}${reconciliationTolerance}`
+                        : opt.label === "Exact (0)" ? opt.label : isCustomOption ? "Custom" : `${curr}${opt.value}`}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {showCustomTolerance && (
+              <View style={styles.customInputRow}>
+                <Text style={styles.amountPrefix}>{curr}</Text>
+                <TextInput
+                  style={styles.customInput}
+                  value={customToleranceValue}
+                  onChangeText={setCustomToleranceValue}
+                  placeholder="0"
+                  placeholderTextColor={Colors.light.gray300}
+                  keyboardType="numeric"
+                />
+                <Pressable onPress={() => {
+                  const v = parseFloat(customToleranceValue) || 0;
+                  setReconciliationTolerance(v);
+                  setShowCustomTolerance(false);
+                  Keyboard.dismiss();
+                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                }}>
+                  <Ionicons name="checkmark-circle" size={24} color={Colors.light.tint} />
+                </Pressable>
+              </View>
+            )}
+          </View>
+        )}
 
         {totalHoldings > 0 && actualPercentages && (
           <View style={styles.holdingsCard}>
@@ -920,6 +1029,10 @@ export default function SettingsScreen() {
                 </View>
               ))}
 
+              <Text style={styles.mismatchWarning}>
+                Note: If you proceed without reconciling, your Dashboard Net Worth and charts will be calculated using your top-level Holdings Settings, not your Investments page aggregates.
+              </Text>
+
               <Pressable
                 style={styles.mismatchKeepBtn}
                 onPress={async () => {
@@ -928,12 +1041,15 @@ export default function SettingsScreen() {
                   await addUnsyncedHoldingKeys(
                     holdingsMismatchInfo.discrepancies.map((d) => d.assetKey)
                   );
+                  await acknowledgeDiscrepancy(
+                    holdingsMismatchInfo.discrepancies.map((d) => d.assetKey)
+                  );
                   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                   setHoldingsMismatchInfo(null);
                   setShowEditHoldings(false);
                 }}
               >
-                <Text style={styles.mismatchKeepBtnText}>Save Without Fixing</Text>
+                <Text style={styles.mismatchKeepBtnText}>Proceed without aligning</Text>
               </Pressable>
 
               <Pressable
@@ -1800,6 +1916,15 @@ const styles = StyleSheet.create({
     width: 1,
     backgroundColor: Colors.light.gray200,
     marginHorizontal: 8,
+  },
+  mismatchWarning: {
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.accent,
+    lineHeight: 18,
+    marginTop: 14,
+    marginBottom: 2,
+    paddingHorizontal: 4,
   },
   mismatchKeepBtn: {
     marginTop: 16,

@@ -27,6 +27,7 @@ import {
   getAssetKeyForTicker,
   computeTickerTotalsByAssetKey,
   SECURITY_TYPE_ASSET_CLASS_MAP,
+  ASSET_CLASSES_WITHOUT_TICKERS,
 } from "./storage";
 import * as Crypto from "expo-crypto";
 
@@ -77,6 +78,13 @@ interface AppContextValue {
   reconciliationTargets: ReconciliationTarget[];
   setReconciliationTargets: (targets: ReconciliationTarget[]) => void;
   clearReconciliation: () => void;
+  targetAllocationsEnabled: boolean;
+  setTargetAllocationsEnabled: (v: boolean) => Promise<void>;
+  reconciliationTolerance: number;
+  setReconciliationTolerance: (v: number) => Promise<void>;
+  acknowledgedDiscrepancies: string[];
+  acknowledgeDiscrepancy: (keys: string[]) => Promise<void>;
+  clearAcknowledgedDiscrepancy: (keys: string[]) => Promise<void>;
 }
 
 export interface ReconciliationTarget {
@@ -103,10 +111,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [notificationSettings, setNotificationSettingsState] = useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS);
   const [unsyncedHoldingKeys, setUnsyncedHoldingKeysState] = useState<string[]>([]);
   const [reconciliationTargets, setReconciliationTargets] = useState<ReconciliationTarget[]>([]);
+  const [targetAllocationsEnabled, setTargetAllocationsEnabledState] = useState(true);
+  const [reconciliationTolerance, setReconciliationToleranceState] = useState(0);
+  const [acknowledgedDiscrepancies, setAcknowledgedDiscrepanciesState] = useState<string[]>([]);
 
   useEffect(() => {
     (async () => {
-      const [ob, pr, ac, al, ti, ds, sb, bc, ah, il, sl, ns, uhk] = await Promise.all([
+      const [ob, pr, ac, al, ti, ds, sb, bc, ah, il, sl, ns, uhk, tae, rtol, adis] = await Promise.all([
         AppStorage.isOnboardingDone(),
         AppStorage.getProfile(),
         AppStorage.getAssetClasses(),
@@ -120,8 +131,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         AppStorage.getSpendingLog(),
         AppStorage.getNotificationSettings(),
         AppStorage.getUnsyncedHoldingKeys(),
+        AppStorage.getTargetAllocationsEnabled(),
+        AppStorage.getReconciliationTolerance(),
+        AppStorage.getAcknowledgedDiscrepancies(),
       ]);
       setUnsyncedHoldingKeysState(uhk || []);
+      setTargetAllocationsEnabledState(tae);
+      setReconciliationToleranceState(rtol);
+      setAcknowledgedDiscrepanciesState(adis || []);
       setOnboardingDoneState(ob);
       if (pr) {
         const migrated = { ...pr };
@@ -572,6 +589,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setReconciliationTargets([]);
   }, []);
 
+  const setTargetAllocationsEnabled = useCallback(async (v: boolean) => {
+    setTargetAllocationsEnabledState(v);
+    await AppStorage.setTargetAllocationsEnabled(v);
+  }, []);
+
+  const setReconciliationTolerance = useCallback(async (v: number) => {
+    setReconciliationToleranceState(v);
+    await AppStorage.setReconciliationTolerance(v);
+  }, []);
+
+  const acknowledgeDiscrepancy = useCallback(async (keys: string[]) => {
+    setAcknowledgedDiscrepanciesState((prev) => {
+      const updated = Array.from(new Set([...prev, ...keys]));
+      AppStorage.setAcknowledgedDiscrepancies(updated);
+      return updated;
+    });
+  }, []);
+
+  const clearAcknowledgedDiscrepancy = useCallback(async (keys: string[]) => {
+    const keySet = new Set(keys);
+    setAcknowledgedDiscrepanciesState((prev) => {
+      const updated = prev.filter((k) => !keySet.has(k));
+      AppStorage.setAcknowledgedDiscrepancies(updated);
+      return updated;
+    });
+  }, []);
+
   const totalHoldings = useMemo(() => {
     return Object.values(actualHoldings).reduce((sum, v) => sum + v, 0);
   }, [actualHoldings]);
@@ -628,6 +672,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       reconciliationTargets,
       setReconciliationTargets,
       clearReconciliation,
+      targetAllocationsEnabled,
+      setTargetAllocationsEnabled,
+      reconciliationTolerance,
+      setReconciliationTolerance,
+      acknowledgedDiscrepancies,
+      acknowledgeDiscrepancy,
+      clearAcknowledgedDiscrepancy,
     }),
     [
       loading, onboardingDone, setOnboardingDone, profile, setProfile,
@@ -642,7 +693,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       totalHoldings, notificationSettings, setNotificationSettings,
       unsyncedHoldingKeys, addUnsyncedHoldingKeys, removeUnsyncedHoldingKeys,
       syncHoldingsForKeys, reconciliationTargets, setReconciliationTargets,
-      clearReconciliation,
+      clearReconciliation, targetAllocationsEnabled, setTargetAllocationsEnabled,
+      reconciliationTolerance, setReconciliationTolerance,
+      acknowledgedDiscrepancies, acknowledgeDiscrepancy, clearAcknowledgedDiscrepancy,
     ]
   );
 

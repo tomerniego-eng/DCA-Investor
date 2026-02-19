@@ -49,6 +49,7 @@ export default function OnboardingScreen() {
     allocation,
     setAllocation,
     setOnboardingDone,
+    setTargetAllocationsEnabled,
     assetClasses,
     assetLabels,
     assetColors,
@@ -398,6 +399,24 @@ export default function OnboardingScreen() {
             <Text style={styles.stepDesc}>
               Set your ideal capital allocation across asset classes. Must total 100%.
             </Text>
+            <Pressable
+              style={styles.skipTargetsBtn}
+              onPress={async () => {
+                await setTargetAllocationsEnabled(false);
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                await setProfile({
+                  afterTaxIncome: parseFloat(income) || 0,
+                  incomeFrequency,
+                  brokerages,
+                  currency: selectedCurrency.symbol,
+                });
+                setStep("done");
+              }}
+            >
+              <Feather name="skip-forward" size={16} color="rgba(255,255,255,0.5)" />
+              <Text style={styles.skipTargetsText}>I don't need target allocations</Text>
+              <Feather name="chevron-right" size={14} color="rgba(255,255,255,0.35)" />
+            </Pressable>
             <View style={styles.allocHeaderRow}>
               <View style={[styles.totalBadge, allocTotal === 100 ? styles.totalOk : styles.totalBad]}>
                 <Text style={[styles.totalText, allocTotal === 100 ? styles.totalTextOk : styles.totalTextBad]}>
@@ -1023,6 +1042,24 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.tint,
     alignItems: "center",
     justifyContent: "center",
+  },
+  skipTargetsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 10,
+    backgroundColor: "rgba(255,255,255,0.04)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.08)",
+    marginBottom: 16,
+  },
+  skipTargetsText: {
+    flex: 1,
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: "rgba(255,255,255,0.5)",
   },
   allocHeaderRow: {
     flexDirection: "row",
