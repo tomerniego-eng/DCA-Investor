@@ -321,40 +321,52 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [assetClasses, unsyncedHoldingKeys]);
 
   const removeTicker = useCallback(async (id: string) => {
+    const removedTicker = tickers.find((t) => t.id === id);
     const updated = tickers.filter((t) => t.id !== id);
     setTickersState(updated);
     await AppStorage.setTickers(updated);
-    const allPriorKeys = new Set(
-      tickers.map((t) => getAssetKeyForTicker(t)).filter(Boolean)
-    );
-    const newTotals = computeTickerTotalsByAssetKey(updated, assetClasses);
-    setActualHoldingsState((prev) => {
-      const newHoldings = { ...prev };
-      let changed = false;
-      allPriorKeys.forEach((key) => {
-        const total = newTotals[key] || 0;
-        if (Math.abs((newHoldings[key] || 0) - total) >= 0.01) {
-          newHoldings[key] = total;
-          changed = true;
-        }
-      });
-      if (changed) {
-        AppStorage.setActualHoldings(newHoldings);
-        return newHoldings;
+    if (removedTicker && removedTicker.allocation > 0) {
+      const assetKey = getAssetKeyForTicker(removedTicker);
+      if (assetKey) {
+        setActualHoldingsState((prev) => {
+          const newHoldings = { ...prev };
+          newHoldings[assetKey] = Math.max(0, (newHoldings[assetKey] || 0) - removedTicker.allocation);
+          AppStorage.setActualHoldings(newHoldings);
+          return newHoldings;
+        });
       }
-      return prev;
-    });
-  }, [tickers, assetClasses]);
+    }
+  }, [tickers]);
 
   const updateTickerAllocations = useCallback(async (updates: { id: string; allocation: number }[]) => {
+    const holdingDeltas: Record<string, number> = {};
+    for (const u of updates) {
+      const oldTicker = tickers.find((t) => t.id === u.id);
+      if (oldTicker) {
+        const delta = u.allocation - oldTicker.allocation;
+        if (Math.abs(delta) >= 0.01) {
+          const assetKey = getAssetKeyForTicker(oldTicker);
+          if (assetKey) holdingDeltas[assetKey] = (holdingDeltas[assetKey] || 0) + delta;
+        }
+      }
+    }
     const updated = tickers.map((t) => {
       const u = updates.find((u) => u.id === t.id);
       return u ? { ...t, allocation: u.allocation } : t;
     });
     setTickersState(updated);
     await AppStorage.setTickers(updated);
-    await syncHoldingsFromTickers(updated);
-  }, [tickers, syncHoldingsFromTickers]);
+    if (Object.keys(holdingDeltas).length > 0) {
+      setActualHoldingsState((prev) => {
+        const newHoldings = { ...prev };
+        Object.entries(holdingDeltas).forEach(([key, delta]) => {
+          newHoldings[key] = Math.max(0, (newHoldings[key] || 0) + delta);
+        });
+        AppStorage.setActualHoldings(newHoldings);
+        return newHoldings;
+      });
+    }
+  }, [tickers]);
 
   const addDCASchedule = useCallback(async (s: Omit<DCASchedule, "id" | "createdAt">) => {
     const newSchedule: DCASchedule = {

@@ -1,0 +1,30 @@
+Subject: Fixing State Synchronization and Discrepancy Logic between Holdings and Tickers
+
+I need to fix the core logic of how the app handles tradeable asset classes (Stocks, Crypto, etc.). Currently, there is a breakdown between the Holdings Settings (aggregate totals) and the Investments Page (individual tickers). Please implement the following logic exactly:
+
+1. Data Synchronization Fixes:
+
+Manual Deletions: When a user deletes or reduces a ticker amount on the Investments page, the corresponding aggregate amount in Holdings Settings must decrease by that same amount automatically.
+
+Variable Updates: Ensure that any manual reduction in tickers immediately triggers a recalculation of the Current vs. Target table and the Net Worth box.
+
+DCA Logging: If a user logs a DCA entry for a ticker (e.g., IVV), that amount must increase the specific ticker's total on the Investments page, regardless of where that ticker is positioned in the list (1st, 2nd, 3rd, etc.).
+
+2. The Discrepancy "Bottom Sheet" Popup:
+If a user enters an amount in Holdings Settings for a tradeable asset class that does not match the sum of individual tickers for that asset:
+
+Trigger: Do NOT just show a yellow note. Display a full Bottom Sheet Popup (covering roughly half the screen).
+
+Message: "There is a discrepancy between holding amounts for this asset and the total amount on the investments page. You can either proceed with the discrepancy or fix it now."
+
+Option A (Proceed): If selected, save the holding. The Net Worth Projections and Current vs. Target Table must now be calculated using the Holdings Settings value, overriding the Ticker values.
+
+Option B (Fix): This button must redirect the user immediately to the Investments Page to adjust their tickers.
+
+3. Mobile Responsiveness:
+
+Ensure the "Save Holdings" button is never disabled or "frozen" due to a discrepancy; it should instead trigger the Bottom Sheet described above.
+
+The Bottom Sheet must be tested for mobile viewports to ensure it displays correctly on a phone, not just the desktop preview.
+
+Please review the global state management for the holdings and tickers variables to ensure they are talking to each other correctly before writing the UI code.
