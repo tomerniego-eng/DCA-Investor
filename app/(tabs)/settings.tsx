@@ -74,6 +74,7 @@ export default function SettingsScreen() {
     updateTickerAllocations,
     syncTickerHoldings,
     addUnsyncedHoldingKeys,
+    setReconciliationTargets,
   } = useApp();
 
   const [showEditProfile, setShowEditProfile] = useState(false);
@@ -894,7 +895,7 @@ export default function SettingsScreen() {
               </View>
               <Text style={styles.mismatchTitle}>Holding Discrepancy</Text>
               <Text style={styles.mismatchBody}>
-                The amounts you entered don't match your ticker totals on the Investments page.
+                Your entered total does not match your ticker allocations. You can save as-is or reconcile your tickers to match.
               </Text>
 
               {holdingsMismatchInfo?.discrepancies.map((d, i) => (
@@ -940,8 +941,12 @@ export default function SettingsScreen() {
                 onPress={async () => {
                   if (!holdingsMismatchInfo) return;
                   await setActualHoldings(holdingsMismatchInfo.parsed);
-                  await addUnsyncedHoldingKeys(
-                    holdingsMismatchInfo.discrepancies.map((d) => d.assetKey)
+                  setReconciliationTargets(
+                    holdingsMismatchInfo.discrepancies.map((d) => ({
+                      assetKey: d.assetKey,
+                      label: d.label,
+                      targetTotal: d.newVal,
+                    }))
                   );
                   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                   setHoldingsMismatchInfo(null);
@@ -950,7 +955,7 @@ export default function SettingsScreen() {
                 }}
               >
                 <Feather name="arrow-right" size={16} color={Colors.light.white} />
-                <Text style={styles.mismatchFixBtnText}>Go to Investments</Text>
+                <Text style={styles.mismatchFixBtnText}>Reconcile Tickers</Text>
               </Pressable>
             </ScrollView>
           </View>
