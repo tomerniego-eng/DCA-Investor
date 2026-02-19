@@ -255,7 +255,7 @@ export default function InvestScreen() {
     if (!logConfirmModal) return;
     const actualAmount = parseFloat(logActualAmount) || 0;
     if (actualAmount <= 0) return;
-    await logDCAInvestment(logConfirmModal.scheduleId);
+    await logDCAInvestment(logConfirmModal.scheduleId, actualAmount);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setLogConfirmModal(null);
     setLogActualAmount("");

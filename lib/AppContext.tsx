@@ -60,7 +60,7 @@ interface AppContextValue {
   setActualHoldings: (h: ActualHoldings) => Promise<void>;
   investmentLog: InvestmentLogEntry[];
   addInvestmentLog: (entry: Omit<InvestmentLogEntry, "id">) => Promise<void>;
-  logDCAInvestment: (scheduleId: string) => Promise<void>;
+  logDCAInvestment: (scheduleId: string, actualAmount?: number) => Promise<void>;
   reverseDCAInvestment: (entryId: string) => Promise<void>;
   updateInvestmentLog: (id: string, updates: Partial<InvestmentLogEntry>) => Promise<void>;
   removeInvestmentLog: (id: string) => Promise<void>;
@@ -442,9 +442,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
   }, [tickers, actualHoldings, assetClasses]);
 
-  const logDCAInvestment = useCallback(async (scheduleId: string) => {
+  const logDCAInvestment = useCallback(async (scheduleId: string, actualAmount?: number) => {
     const schedule = dcaSchedules.find((s) => s.id === scheduleId);
     if (!schedule) return;
+
+    const effectiveAmount = actualAmount !== undefined && actualAmount > 0 ? actualAmount : schedule.amount;
+    const scaleFactor = effectiveAmount / (schedule.amount || 1);
 
     let tickerAmounts: { symbol: string; amount: number }[];
     let logAmount: number;
@@ -454,11 +457,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (schedule.tickerAllocations && schedule.tickerAllocations.length > 0) {
       tickerAmounts = [];
       for (const ta of schedule.tickerAllocations) {
-        let actualAmount = ta.value;
+        let baseAmount = ta.value;
         if (ta.mode === "percentage") {
-          actualAmount = schedule.amount * (ta.value / 100);
+          baseAmount = schedule.amount * (ta.value / 100);
         }
-        tickerAmounts.push({ symbol: ta.symbol, amount: actualAmount });
+        const scaledAmount = baseAmount * scaleFactor;
+        tickerAmounts.push({ symbol: ta.symbol, amount: scaledAmount });
 
         let existingIdx = updatedTickers.findIndex((t) => t.symbol.toUpperCase() === ta.symbol.toUpperCase());
         if (existingIdx < 0) {
@@ -467,29 +471,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (existingIdx >= 0) {
           updatedTickers[existingIdx] = {
             ...updatedTickers[existingIdx],
-            allocation: updatedTickers[existingIdx].allocation + actualAmount,
+            allocation: updatedTickers[existingIdx].allocation + scaledAmount,
           };
           const assetKey = getAssetKeyForTicker(updatedTickers[existingIdx]);
-          if (assetKey) holdingDeltas[assetKey] = (holdingDeltas[assetKey] || 0) + actualAmount;
+          if (assetKey) holdingDeltas[assetKey] = (holdingDeltas[assetKey] || 0) + scaledAmount;
         } else {
           const newTicker: Ticker = {
             id: Crypto.randomUUID(),
             symbol: ta.symbol.toUpperCase(),
             name: ta.symbol,
-            allocation: actualAmount,
+            allocation: scaledAmount,
             securityType: inferSecurityType(ta.symbol, ""),
           };
           updatedTickers.push(newTicker);
           const assetKey = getAssetKeyForTicker(newTicker);
-          if (assetKey) holdingDeltas[assetKey] = (holdingDeltas[assetKey] || 0) + actualAmount;
+          if (assetKey) holdingDeltas[assetKey] = (holdingDeltas[assetKey] || 0) + scaledAmount;
         }
       }
-      logAmount = tickerAmounts.reduce((s, t) => s + t.amount, 0) || schedule.amount;
+      logAmount = tickerAmounts.reduce((s, t) => s + t.amount, 0) || effectiveAmount;
     } else {
       tickerAmounts = tickers
         .filter((t) => t.allocation > 0)
         .map((t) => ({ symbol: t.symbol, amount: t.allocation }));
-      logAmount = schedule.amount;
+      logAmount = effectiveAmount;
     }
 
     setTickersState(updatedTickers);
