@@ -54,6 +54,9 @@ export default function InvestScreen() {
     assetLabels,
     assetColors,
     assetClasses,
+    reconciliationTargets,
+    clearReconciliation,
+    setActualHoldings,
   } = useApp();
 
   const [showAddTicker, setShowAddTicker] = useState(false);
@@ -113,6 +116,18 @@ export default function InvestScreen() {
   }, [tickers, unsyncedHoldingKeys, actualHoldings, assetLabels, assetClasses]);
 
   const tickerTotal = useMemo(() => tickers.reduce((s, t) => s + t.allocation, 0), [tickers]);
+
+  const reconciliationInfo = useMemo(() => {
+    if (reconciliationTargets.length === 0) return null;
+    const totals = computeTickerTotalsByAssetKey(tickers, assetClasses);
+    const items = reconciliationTargets.map((rt) => {
+      const currentAllocated = totals[rt.assetKey] || 0;
+      const remaining = rt.targetTotal - currentAllocated;
+      return { ...rt, currentAllocated, remaining };
+    });
+    const allBalanced = items.every((i) => Math.abs(i.remaining) < 0.02);
+    return { items, allBalanced };
+  }, [reconciliationTargets, tickers, assetClasses]);
 
   const filteredTickers = useMemo(() => {
     const results = searchTickers(tickerSearch, selectedExchange, 50);
@@ -243,6 +258,54 @@ export default function InvestScreen() {
         showsVerticalScrollIndicator={false}
       >
         <Text style={styles.pageTitle}>Investments</Text>
+
+        {reconciliationInfo && (
+          <View style={styles.reconcileBanner}>
+            <View style={styles.reconcileHeader}>
+              <Feather name="refresh-cw" size={16} color={Colors.light.accent} />
+              <Text style={styles.reconcileTitle}>Reconciliation Mode</Text>
+              <Pressable onPress={() => { clearReconciliation(); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}>
+                <Feather name="x" size={18} color={Colors.light.gray400} />
+              </Pressable>
+            </View>
+            <Text style={styles.reconcileSubtitle}>
+              Adjust your tickers to match the new holding totals from Settings.
+            </Text>
+            {reconciliationInfo.items.map((item) => (
+              <View key={item.assetKey} style={styles.reconcileRow}>
+                <Text style={styles.reconcileLabel}>{item.label}</Text>
+                <View style={styles.reconcileNums}>
+                  <Text style={styles.reconcileNumLabel}>Target: <Text style={styles.reconcileNumVal}>{curr}{item.targetTotal.toLocaleString()}</Text></Text>
+                  <Text style={styles.reconcileNumLabel}>Allocated: <Text style={styles.reconcileNumVal}>{curr}{item.currentAllocated.toLocaleString()}</Text></Text>
+                  <Text style={[styles.reconcileRemaining, Math.abs(item.remaining) < 0.02 ? styles.reconcileBalanced : item.remaining > 0 ? styles.reconcileUnder : styles.reconcileOver]}>
+                    {Math.abs(item.remaining) < 0.02 ? "Balanced" : item.remaining > 0 ? `+${curr}${item.remaining.toLocaleString()} remaining` : `-${curr}${Math.abs(item.remaining).toLocaleString()} over`}
+                  </Text>
+                </View>
+              </View>
+            ))}
+            {reconciliationInfo.allBalanced ? (
+              <Pressable
+                style={styles.reconcileSyncBtn}
+                onPress={async () => {
+                  const newHoldings = { ...actualHoldings };
+                  for (const item of reconciliationInfo.items) {
+                    newHoldings[item.assetKey] = item.currentAllocated;
+                  }
+                  await setActualHoldings(newHoldings);
+                  clearReconciliation();
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                }}
+              >
+                <Feather name="check" size={16} color={Colors.light.white} />
+                <Text style={styles.reconcileSyncBtnText}>Save & Sync</Text>
+              </Pressable>
+            ) : (
+              <View style={styles.reconcilePendingWrap}>
+                <Text style={styles.reconcilePendingText}>Adjust tickers below to balance, then save.</Text>
+              </View>
+            )}
+          </View>
+        )}
 
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
@@ -1678,5 +1741,96 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontFamily: "DMSans_600SemiBold",
     color: Colors.light.textSecondary,
+  },
+  reconcileBanner: {
+    backgroundColor: "#FFF8E7",
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: "#F0DFA0",
+  },
+  reconcileHeader: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    justifyContent: "space-between" as const,
+    marginBottom: 6,
+  },
+  reconcileTitle: {
+    flex: 1,
+    fontSize: 15,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.accent,
+    marginLeft: 8,
+  },
+  reconcileSubtitle: {
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginBottom: 12,
+  },
+  reconcileRow: {
+    backgroundColor: "#FFFDF5",
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 8,
+  },
+  reconcileLabel: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+    marginBottom: 6,
+  },
+  reconcileNums: {
+    gap: 2,
+  },
+  reconcileNumLabel: {
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+  },
+  reconcileNumVal: {
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  reconcileRemaining: {
+    fontSize: 13,
+    fontFamily: "DMSans_700Bold",
+    marginTop: 4,
+  },
+  reconcileBalanced: {
+    color: Colors.light.tint,
+  },
+  reconcileUnder: {
+    color: Colors.light.accent,
+  },
+  reconcileOver: {
+    color: Colors.light.danger,
+  },
+  reconcileSyncBtn: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 12,
+    backgroundColor: Colors.light.tint,
+    marginTop: 8,
+  },
+  reconcileSyncBtnText: {
+    fontSize: 14,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.white,
+  },
+  reconcilePendingWrap: {
+    alignItems: "center" as const,
+    paddingVertical: 8,
+    marginTop: 4,
+  },
+  reconcilePendingText: {
+    fontSize: 12,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+    fontStyle: "italic" as const,
   },
 });
