@@ -1,0 +1,28 @@
+I need to overhaul the state management and UI flow for how asset class totals sync with individual ticker amounts.
+
+Current State & The Problem:
+Currently, the app updates the Settings > Holdings total automatically when a user edits a ticker on the Investments page (Bottom-Up sync). This works perfectly.
+However, the Top-Down sync is broken. If a user manually updates an asset class total in Settings > Holdings (e.g., updating "Stocks" from $20,000 to $25,000 due to market growth), the app detects a discrepancy. The current flow prompts the user to overwrite their newly entered Holding amount with the old Ticker sum. I want the exact opposite.
+
+Desired Architecture (The Reconciliation Flow):
+I need a "Top-Down Reconciliation" flow for ticker-supported asset classes (e.g., Stocks, Crypto, Bonds, Real Estate, Commodities—exclude Cash and HISA).
+
+Please implement the following logic:
+
+Intercept the Discrepancy: When a user updates a holding amount in Settings > Holdings that has underlying tickers, calculate the delta: Delta = [New Holding Total] - [Sum of Current Tickers].
+
+Update the Modal: If Delta !== 0, show the "Holding Discrepancy" modal, but change the text and action. It should say: "Your entered total does not match your ticker allocations." The primary button should be "Reconcile Tickers" (which redirects to the Investments page).
+
+The Reconciliation State: When redirected to the Investments page via this flow, pass the New Holding Total via route parameters, context, or global state. This triggers a "Reconciliation Mode" UI on the Investments page.
+
+Reconciliation UI: In this mode, display a sticky banner at the top of the Investments page. It should show:
+
+Target Total: $[New Holding Total]
+
+Current Allocated: $[Sum of Tickers]
+
+Remaining to Allocate: $[Delta] (Make this red if negative, green if positive).
+
+Resolution: As the user edits their individual ticker amounts on this page, the "Remaining to Allocate" number should update in real-time. Once it hits exactly $0, replace the banner with a "Save & Sync" button that officially commits the new ticker amounts and exits Reconciliation Mode.
+
+Please review the current codebase and provide the necessary state management updates and component changes to implement this seamless bi-directional communication.

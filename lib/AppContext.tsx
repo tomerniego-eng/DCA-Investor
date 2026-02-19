@@ -74,6 +74,15 @@ interface AppContextValue {
   addUnsyncedHoldingKeys: (keys: string[]) => Promise<void>;
   removeUnsyncedHoldingKeys: (keys: string[]) => Promise<void>;
   syncHoldingsForKeys: (keys: string[]) => Promise<void>;
+  reconciliationTargets: ReconciliationTarget[];
+  setReconciliationTargets: (targets: ReconciliationTarget[]) => void;
+  clearReconciliation: () => void;
+}
+
+export interface ReconciliationTarget {
+  assetKey: string;
+  label: string;
+  targetTotal: number;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -93,6 +102,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [spendingLog, setSpendingLogState] = useState<SpendingLogEntry[]>([]);
   const [notificationSettings, setNotificationSettingsState] = useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS);
   const [unsyncedHoldingKeys, setUnsyncedHoldingKeysState] = useState<string[]>([]);
+  const [reconciliationTargets, setReconciliationTargets] = useState<ReconciliationTarget[]>([]);
 
   useEffect(() => {
     (async () => {
@@ -558,6 +568,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await AppStorage.setNotificationSettings(n);
   }, []);
 
+  const clearReconciliation = useCallback(() => {
+    setReconciliationTargets([]);
+  }, []);
+
   const totalHoldings = useMemo(() => {
     return Object.values(actualHoldings).reduce((sum, v) => sum + v, 0);
   }, [actualHoldings]);
@@ -611,6 +625,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       addUnsyncedHoldingKeys,
       removeUnsyncedHoldingKeys,
       syncHoldingsForKeys,
+      reconciliationTargets,
+      setReconciliationTargets,
+      clearReconciliation,
     }),
     [
       loading, onboardingDone, setOnboardingDone, profile, setProfile,
@@ -624,7 +641,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       syncTickerHoldings, tickerTotalsByAssetKey, spendingLog, addSpendingLog,
       totalHoldings, notificationSettings, setNotificationSettings,
       unsyncedHoldingKeys, addUnsyncedHoldingKeys, removeUnsyncedHoldingKeys,
-      syncHoldingsForKeys,
+      syncHoldingsForKeys, reconciliationTargets, setReconciliationTargets,
+      clearReconciliation,
     ]
   );
 
