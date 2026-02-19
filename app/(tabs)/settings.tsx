@@ -85,8 +85,7 @@ export default function SettingsScreen() {
   const [customRebalanceValue, setCustomRebalanceValue] = useState("");
   const [holdingsMismatchInfo, setHoldingsMismatchInfo] = useState<{
     parsed: ActualHoldings;
-    autoSyncUpdates: { id: string; allocation: number }[];
-    discrepancies: { label: string; assetKey: string; newVal: number; tickerSum: number; tickerCount: number }[];
+    discrepancies: { label: string; assetKey: string; newVal: number; tickerSum: number }[];
   } | null>(null);
 
   const [editIncome, setEditIncome] = useState(profile?.afterTaxIncome?.toString() || "");
@@ -164,8 +163,7 @@ export default function SettingsScreen() {
         reverseMap[assetKey].push(secType as SecurityType);
       }
 
-      const discrepancies: { label: string; assetKey: string; newVal: number; tickerSum: number; tickerCount: number }[] = [];
-      const autoSyncUpdates: { id: string; allocation: number }[] = [];
+      const discrepancies: { label: string; assetKey: string; newVal: number; tickerSum: number }[] = [];
 
       for (const cls of assetClasses) {
         const assetKey = cls.key;
@@ -180,22 +178,15 @@ export default function SettingsScreen() {
         const tickerSum = matchingTickers.reduce((s, t) => s + t.allocation, 0);
         if (Math.abs(newVal - tickerSum) < 0.02) continue;
 
-        if (matchingTickers.length === 1) {
-          autoSyncUpdates.push({ id: matchingTickers[0].id, allocation: newVal });
-        } else {
-          discrepancies.push({ label: cls.label, assetKey, newVal, tickerSum, tickerCount: matchingTickers.length });
-        }
+        discrepancies.push({ label: cls.label, assetKey, newVal, tickerSum });
       }
 
       if (discrepancies.length > 0) {
-        setHoldingsMismatchInfo({ parsed, autoSyncUpdates, discrepancies });
+        setHoldingsMismatchInfo({ parsed, discrepancies });
         return;
       }
 
       await setActualHoldings(parsed);
-      if (autoSyncUpdates.length > 0) {
-        await updateTickerAllocations(autoSyncUpdates);
-      }
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setShowEditHoldings(false);
     } catch (e) {
@@ -864,85 +855,106 @@ export default function SettingsScreen() {
             )}
           </View>
           {!!holdingsMismatchInfo && (
-            <View style={styles.mismatchSheetOverlay}>
-              <Pressable style={styles.mismatchSheetDim} onPress={() => setHoldingsMismatchInfo(null)} />
-              <View style={[styles.mismatchSheet, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 20) }]}>
-                <View style={styles.mismatchHandle} />
-                <View style={styles.mismatchSheetHeader}>
-                  <View style={styles.mismatchIconWrap}>
-                    <Feather name="alert-triangle" size={22} color={Colors.light.accent} />
-                  </View>
-                  <Text style={styles.mismatchSheetTitle}>Holdings Don't Match Tickers</Text>
+            <View style={styles.mismatchOverlay}>
+              <View style={[styles.mismatchScreen, { paddingTop: Platform.OS === "web" ? 67 : Math.max(insets.top, 20) + 10, paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 20) }]}>
+                <View style={styles.mismatchTopBar}>
                   <Pressable onPress={() => setHoldingsMismatchInfo(null)} hitSlop={12}>
-                    <Feather name="x" size={22} color={Colors.light.textSecondary} />
+                    <Feather name="arrow-left" size={24} color={Colors.light.text} />
                   </Pressable>
                 </View>
-                <Text style={styles.mismatchExplainer}>
-                  Some of your holding amounts differ from the ticker totals on Investments. Your current vs target table and net worth will use these holding values.
-                </Text>
-                <ScrollView style={styles.mismatchSheetScroll} showsVerticalScrollIndicator={false}>
+                <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 24, paddingBottom: 24 }}>
+                  <View style={styles.mismatchIconCircle}>
+                    <Feather name="alert-triangle" size={32} color={Colors.light.accent} />
+                  </View>
+                  <Text style={styles.mismatchTitle}>Holding Discrepancy Detected</Text>
+                  <Text style={styles.mismatchBody}>
+                    The holding amounts you entered for the following asset classes don't match the total ticker values on your Investments page.
+                  </Text>
+
                   {holdingsMismatchInfo.discrepancies.map((d, i) => (
-                    <View key={d.assetKey} style={[styles.mismatchItem, i > 0 && { marginTop: 8 }]}>
-                      <View style={styles.mismatchItemHeader}>
+                    <View key={d.assetKey} style={[styles.mismatchCard, i > 0 && { marginTop: 10 }]}>
+                      <View style={styles.mismatchCardHeader}>
                         <View style={[styles.allocDot, { backgroundColor: assetColors[d.assetKey] }]} />
-                        <Text style={styles.mismatchItemTitle}>{d.label}</Text>
+                        <Text style={styles.mismatchCardTitle}>{d.label}</Text>
                       </View>
-                      <View style={styles.mismatchCompare}>
-                        <View style={styles.mismatchCompareCol}>
-                          <Text style={styles.mismatchCompareLabel}>Holding entered</Text>
-                          <Text style={styles.mismatchCompareVal}>{curr}{d.newVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
+                      <View style={styles.mismatchCardRow}>
+                        <View style={styles.mismatchCardCol}>
+                          <Text style={styles.mismatchCardLabel}>Holdings (Settings)</Text>
+                          <Text style={styles.mismatchCardVal}>{curr}{d.newVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
                         </View>
-                        <Feather name="arrow-right" size={14} color={Colors.light.gray300} style={{ marginHorizontal: 6, marginTop: 14 }} />
-                        <View style={styles.mismatchCompareCol}>
-                          <Text style={styles.mismatchCompareLabel}>Ticker total</Text>
-                          <Text style={[styles.mismatchCompareVal, { color: Colors.light.tint }]}>
+                        <View style={styles.mismatchCardDivider} />
+                        <View style={styles.mismatchCardCol}>
+                          <Text style={styles.mismatchCardLabel}>Tickers (Investments)</Text>
+                          <Text style={[styles.mismatchCardVal, { color: Colors.light.tint }]}>
                             {curr}{d.tickerSum.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </Text>
                         </View>
                       </View>
                     </View>
                   ))}
+
+                  <View style={styles.mismatchOptionSection}>
+                    <Text style={styles.mismatchOptionHeading}>What would you like to do?</Text>
+
+                    <View style={styles.mismatchOption}>
+                      <View style={styles.mismatchOptionInfo}>
+                        <Feather name="check-circle" size={20} color={Colors.light.textSecondary} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.mismatchOptionTitle}>Keep these holding values</Text>
+                          <Text style={styles.mismatchOptionDesc}>
+                            Your net worth projection and Current vs Target table will be based on the holding amounts you entered here in Settings, not the ticker totals on the Investments page.
+                          </Text>
+                        </View>
+                      </View>
+                      <Pressable
+                        style={styles.mismatchKeepBtn}
+                        onPress={async () => {
+                          if (!holdingsMismatchInfo) return;
+                          await setActualHoldings(holdingsMismatchInfo.parsed);
+                          await addUnsyncedHoldingKeys(
+                            holdingsMismatchInfo.discrepancies.map((d) => d.assetKey)
+                          );
+                          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                          setHoldingsMismatchInfo(null);
+                          setShowEditHoldings(false);
+                        }}
+                      >
+                        <Text style={styles.mismatchKeepBtnText}>Save Without Fixing</Text>
+                      </Pressable>
+                    </View>
+
+                    <View style={styles.mismatchDividerLine} />
+
+                    <View style={styles.mismatchOption}>
+                      <View style={styles.mismatchOptionInfo}>
+                        <Feather name="edit-3" size={20} color={Colors.light.tint} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.mismatchOptionTitle}>Fix the discrepancy</Text>
+                          <Text style={styles.mismatchOptionDesc}>
+                            You'll be redirected to the Investments page where you can adjust your ticker amounts until they match these holding values.
+                          </Text>
+                        </View>
+                      </View>
+                      <Pressable
+                        style={styles.mismatchFixBtn}
+                        onPress={async () => {
+                          if (!holdingsMismatchInfo) return;
+                          await setActualHoldings(holdingsMismatchInfo.parsed);
+                          await addUnsyncedHoldingKeys(
+                            holdingsMismatchInfo.discrepancies.map((d) => d.assetKey)
+                          );
+                          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                          setHoldingsMismatchInfo(null);
+                          setShowEditHoldings(false);
+                          router.navigate("/(tabs)/invest");
+                        }}
+                      >
+                        <Feather name="arrow-right" size={16} color={Colors.light.white} />
+                        <Text style={styles.mismatchFixBtnText}>Go to Investments</Text>
+                      </Pressable>
+                    </View>
+                  </View>
                 </ScrollView>
-                <View style={styles.mismatchSheetActions}>
-                  <Pressable
-                    style={styles.mismatchAdjustBtn}
-                    onPress={async () => {
-                      if (!holdingsMismatchInfo) return;
-                      await setActualHoldings(holdingsMismatchInfo.parsed);
-                      if (holdingsMismatchInfo.autoSyncUpdates.length > 0) {
-                        await updateTickerAllocations(holdingsMismatchInfo.autoSyncUpdates);
-                      }
-                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                      setHoldingsMismatchInfo(null);
-                      setShowEditHoldings(false);
-                      router.navigate("/(tabs)/invest");
-                    }}
-                  >
-                    <Feather name="sliders" size={16} color={Colors.light.white} />
-                    <Text style={styles.mismatchAdjustText}>Adjust Investments</Text>
-                  </Pressable>
-                  <Text style={styles.mismatchAdjustHint}>Saves holdings and takes you to Investments to update your tickers</Text>
-                  <Pressable
-                    style={styles.mismatchContinueBtn}
-                    onPress={async () => {
-                      if (!holdingsMismatchInfo) return;
-                      await setActualHoldings(holdingsMismatchInfo.parsed);
-                      if (holdingsMismatchInfo.autoSyncUpdates.length > 0) {
-                        await updateTickerAllocations(holdingsMismatchInfo.autoSyncUpdates);
-                      }
-                      await addUnsyncedHoldingKeys(
-                        holdingsMismatchInfo.discrepancies.map((d) => d.assetKey)
-                      );
-                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                      setHoldingsMismatchInfo(null);
-                      setShowEditHoldings(false);
-                    }}
-                  >
-                    <Feather name="check" size={16} color={Colors.light.text} />
-                    <Text style={styles.mismatchContinueText}>Continue with Discrepancy</Text>
-                  </Pressable>
-                  <Text style={styles.mismatchContinueHint}>Saves holdings as entered. Tracking and projections will use these holding values, not ticker amounts.</Text>
-                </View>
               </View>
             </View>
           )}
@@ -1682,18 +1694,149 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: Colors.light.gray100,
   },
-  mismatchSheetOverlay: {
+  mismatchOverlay: {
     position: "absolute" as const,
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
-    justifyContent: "flex-end" as const,
     zIndex: 100,
   },
-  mismatchSheetDim: {
+  mismatchScreen: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.4)",
+    backgroundColor: Colors.light.white,
+  },
+  mismatchTopBar: {
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+  },
+  mismatchIconCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: "rgba(233,163,51,0.12)",
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+    alignSelf: "center" as const,
+    marginBottom: 16,
+    marginTop: 8,
+  },
+  mismatchTitle: {
+    fontSize: 22,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+    textAlign: "center" as const,
+    marginBottom: 10,
+  },
+  mismatchBody: {
+    fontSize: 15,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    lineHeight: 22,
+    textAlign: "center" as const,
+    marginBottom: 20,
+  },
+  mismatchCard: {
+    backgroundColor: Colors.light.cardBg,
+    borderRadius: 14,
+    padding: 14,
+  },
+  mismatchCardHeader: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    gap: 8,
+    marginBottom: 10,
+  },
+  mismatchCardTitle: {
+    fontSize: 15,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  mismatchCardRow: {
+    flexDirection: "row" as const,
+    alignItems: "stretch" as const,
+  },
+  mismatchCardCol: {
+    flex: 1,
+    alignItems: "center" as const,
+  },
+  mismatchCardLabel: {
+    fontSize: 11,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+    marginBottom: 4,
+  },
+  mismatchCardVal: {
+    fontSize: 16,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+  },
+  mismatchCardDivider: {
+    width: 1,
+    backgroundColor: Colors.light.gray200,
+    marginHorizontal: 8,
+  },
+  mismatchOptionSection: {
+    marginTop: 28,
+  },
+  mismatchOptionHeading: {
+    fontSize: 17,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+    marginBottom: 16,
+  },
+  mismatchOption: {
+    gap: 14,
+  },
+  mismatchOptionInfo: {
+    flexDirection: "row" as const,
+    gap: 12,
+    alignItems: "flex-start" as const,
+  },
+  mismatchOptionTitle: {
+    fontSize: 15,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+    marginBottom: 4,
+  },
+  mismatchOptionDesc: {
+    fontSize: 13,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    lineHeight: 19,
+  },
+  mismatchKeepBtn: {
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: Colors.light.cardBg,
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+    borderWidth: 1,
+    borderColor: Colors.light.gray200,
+  },
+  mismatchKeepBtnText: {
+    fontSize: 15,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  mismatchDividerLine: {
+    height: 1,
+    backgroundColor: Colors.light.gray100,
+    marginVertical: 20,
+  },
+  mismatchFixBtn: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+    gap: 8,
+    paddingVertical: 15,
+    borderRadius: 14,
+    backgroundColor: Colors.light.tint,
+  },
+  mismatchFixBtnText: {
+    fontSize: 15,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.white,
   },
   holdingLabel: {
     flexDirection: "row",
@@ -1920,132 +2063,5 @@ const styles = StyleSheet.create({
     fontFamily: "DMSans_400Regular",
     color: Colors.light.textSecondary,
     marginTop: 1,
-  },
-  mismatchSheet: {
-    backgroundColor: Colors.light.white,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: 20,
-    maxHeight: "55%" as any,
-  },
-  mismatchHandle: {
-    width: 36,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: Colors.light.gray200,
-    alignSelf: "center" as const,
-    marginTop: 10,
-    marginBottom: 16,
-  },
-  mismatchSheetHeader: {
-    flexDirection: "row" as const,
-    alignItems: "center" as const,
-    gap: 10,
-    marginBottom: 10,
-  },
-  mismatchIconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "rgba(233,163,51,0.12)",
-    alignItems: "center" as const,
-    justifyContent: "center" as const,
-  },
-  mismatchSheetTitle: {
-    fontSize: 18,
-    fontFamily: "DMSans_700Bold",
-    color: Colors.light.text,
-    flex: 1,
-  },
-  mismatchExplainer: {
-    fontSize: 13,
-    fontFamily: "DMSans_400Regular",
-    color: Colors.light.textSecondary,
-    lineHeight: 19,
-    marginBottom: 14,
-  },
-  mismatchSheetScroll: {
-    maxHeight: 180,
-    marginBottom: 4,
-  },
-  mismatchItem: {
-    backgroundColor: Colors.light.cardBg,
-    borderRadius: 12,
-    padding: 12,
-  },
-  mismatchItemHeader: {
-    flexDirection: "row" as const,
-    alignItems: "center" as const,
-    gap: 8,
-    marginBottom: 8,
-  },
-  mismatchItemTitle: {
-    fontSize: 14,
-    fontFamily: "DMSans_600SemiBold",
-    color: Colors.light.text,
-  },
-  mismatchCompare: {
-    flexDirection: "row" as const,
-    alignItems: "flex-start" as const,
-  },
-  mismatchCompareCol: {
-    flex: 1,
-  },
-  mismatchCompareLabel: {
-    fontSize: 11,
-    fontFamily: "DMSans_400Regular",
-    color: Colors.light.textSecondary,
-    marginBottom: 2,
-  },
-  mismatchCompareVal: {
-    fontSize: 14,
-    fontFamily: "DMSans_700Bold",
-    color: Colors.light.text,
-  },
-  mismatchSheetActions: {
-    marginTop: 12,
-    gap: 4,
-  },
-  mismatchAdjustBtn: {
-    flexDirection: "row" as const,
-    alignItems: "center" as const,
-    justifyContent: "center" as const,
-    gap: 8,
-    paddingVertical: 15,
-    borderRadius: 14,
-    backgroundColor: Colors.light.tint,
-  },
-  mismatchAdjustText: {
-    fontSize: 15,
-    fontFamily: "DMSans_600SemiBold",
-    color: Colors.light.white,
-  },
-  mismatchAdjustHint: {
-    fontSize: 11,
-    fontFamily: "DMSans_400Regular",
-    color: Colors.light.textSecondary,
-    textAlign: "center" as const,
-    marginBottom: 8,
-  },
-  mismatchContinueBtn: {
-    flexDirection: "row" as const,
-    alignItems: "center" as const,
-    justifyContent: "center" as const,
-    gap: 8,
-    paddingVertical: 14,
-    borderRadius: 14,
-    backgroundColor: Colors.light.cardBg,
-  },
-  mismatchContinueText: {
-    fontSize: 14,
-    fontFamily: "DMSans_600SemiBold",
-    color: Colors.light.text,
-  },
-  mismatchContinueHint: {
-    fontSize: 11,
-    fontFamily: "DMSans_400Regular",
-    color: Colors.light.textSecondary,
-    textAlign: "center" as const,
-    marginBottom: 4,
   },
 });
