@@ -4,15 +4,20 @@
 Folio is a mobile app for defensive investors to manage dollar-cost averaging (DCA) investment strategies, track target capital allocations across asset classes, and maintain spending budgets. Built with Expo/React Native.
 
 ## Recent Changes
+- 2026-02-19: Reconciliation state leakage fix: holdings freeze during top-down reconciliation (updateTickerAllocations, logDCAInvestment, removeTicker skip delta sync when reconciliationTargets active)
+- 2026-02-19: Accept Discrepancy escape button in reconciliation banner when balances don't match tolerance
+- 2026-02-19: Reconciliation Save & Sync uses configurable reconciliationTolerance (not hardcoded 0.02)
+- 2026-02-19: Settings Portfolio Breakdown: simplified view when targets disabled (no AllocationBar, just asset/amount/%)
+- 2026-02-19: Terminology: "Holding Discrepancy" -> "Balance Update Needed", "Reconciliation Mode" -> "Allocate Balances", "Reconciliation Tolerance" -> "Balance Tolerance"
 - 2026-02-19: Optional target allocations: toggle in Settings + "Skip Targets" in onboarding; Dashboard shows simplified Portfolio Breakdown when disabled
 - 2026-02-19: User-configurable reconciliation tolerance (Exact/5/10/50/Custom) in Settings; replaces hardcoded 0.02 threshold
 - 2026-02-19: Acknowledged discrepancy state per asset class: "Proceed without aligning" prevents repeated sync prompts
 - 2026-02-19: Ticker deletion modal with "Delete & Sync Holdings" vs "Delete Ticker Only" options
 - 2026-02-19: Paused DCA schedules: Log to Activity button greyed out and disabled when schedule is inactive
 - 2026-02-19: Zero ticker bug fix: discrepancy check triggers even when no tickers exist for an asset class
-- 2026-02-19: Top-down reconciliation flow: Settings holdings save triggers "Reconcile Tickers" option that navigates to Invest page with yellow reconciliation banner showing Target/Allocated/Remaining per asset class, real-time tracking, and "Save & Sync" when balanced
+- 2026-02-19: Top-down reconciliation flow: Settings holdings save triggers "Allocate Balances" option that navigates to Invest page with yellow reconciliation banner showing Target/Allocated/Remaining per asset class, real-time tracking, and "Save & Sync" when balanced
 - 2026-02-19: ReconciliationTarget state in AppContext (non-persisted, in-memory only) with setReconciliationTargets/clearReconciliation
-- 2026-02-19: Holdings discrepancy modal: "Proceed without aligning" and "Reconcile Tickers" options (half-screen bottom sheet with dark backdrop)
+- 2026-02-19: Holdings discrepancy modal: "Proceed without aligning" and "Allocate Balances" options (half-screen bottom sheet with dark backdrop)
 - 2026-02-19: Delta-based sync: ticker deletions/reductions decrease holdings by the change amount (not reset to ticker total), preserving intentional discrepancies
 - 2026-02-19: updateTickerAllocations uses delta sync: changing a ticker from $5K to $3K decreases holdings by $2K
 - 2026-02-19: Removed auto-sync for single-ticker asset classes; all mismatches now show the discrepancy popup consistently
