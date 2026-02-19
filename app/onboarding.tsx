@@ -64,6 +64,7 @@ export default function OnboardingScreen() {
   const [alloc, setAlloc] = useState<AssetAllocation>({ ...allocation });
   const [showCurrencyPicker, setShowCurrencyPicker] = useState(false);
   const [currencySearch, setCurrencySearch] = useState("");
+  const [skippedTargets, setSkippedTargets] = useState(false);
 
   const [brokerSearch, setBrokerSearch] = useState("");
   const [brokerRegion, setBrokerRegion] = useState("All");
@@ -410,6 +411,7 @@ export default function OnboardingScreen() {
                   brokerages,
                   currency: selectedCurrency.symbol,
                 });
+                setSkippedTargets(true);
                 setStep("done");
               }}
             >
@@ -518,14 +520,20 @@ export default function OnboardingScreen() {
       </View>
 
       <View style={[styles.footer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
-        {step !== "welcome" && step !== "done" && (
+        {((step !== "welcome" && step !== "done") || (step === "done" && skippedTargets)) && (
           <Pressable
             style={styles.backBtn}
             onPress={() => {
               Keyboard.dismiss();
               const steps: Step[] = ["welcome", "income", "brokerage", "allocation", "done"];
               const idx = steps.indexOf(step);
-              if (idx > 0) setStep(steps[idx - 1]);
+              if (idx > 0) {
+                setStep(steps[idx - 1]);
+                if (step === "done") {
+                  setSkippedTargets(false);
+                  setTargetAllocationsEnabled(true);
+                }
+              }
             }}
           >
             <Feather name="arrow-left" size={20} color={Colors.light.white} />

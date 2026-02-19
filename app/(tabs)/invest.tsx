@@ -81,6 +81,8 @@ export default function InvestScreen() {
     details: { assetKey: string; label: string; holdingVal: number; tickerTotal: number }[];
   } | null>(null);
   const [tickerDeleteConfirm, setTickerDeleteConfirm] = useState<{ ticker: Ticker } | null>(null);
+  const [logConfirmModal, setLogConfirmModal] = useState<{ scheduleId: string; targetAmount: number } | null>(null);
+  const [logActualAmount, setLogActualAmount] = useState("");
 
   useEffect(() => {
     setTickerAllocStr((prev) => {
@@ -157,6 +159,17 @@ export default function InvestScreen() {
     });
   }, [schedTickerSearch, tickers]);
 
+  const schedTickerAllocTotal = useMemo(() => {
+    const total = parseFloat(schedAmount) || 0;
+    let fixedSum = 0;
+    let pctSum = 0;
+    for (const ta of schedTickerAllocs) {
+      if (ta.mode === "fixed") fixedSum += ta.value;
+      else pctSum += ta.value;
+    }
+    return { fixedSum, pctSum, totalAmount: total, exceeds: fixedSum + (total * pctSum / 100) > total && total > 0 };
+  }, [schedTickerAllocs, schedAmount]);
+
   const groupedTickers = useMemo(() => {
     const groups: Partial<Record<SecurityType, typeof tickers>> = {};
     tickers.forEach((t) => {
@@ -195,6 +208,17 @@ export default function InvestScreen() {
   const handleSaveSchedule = async () => {
     const amount = parseFloat(schedAmount);
     if (!amount || amount <= 0) return;
+    if (schedTickerAllocTotal.exceeds) return;
+
+    for (const ta of schedTickerAllocs) {
+      const existsInPortfolio = tickers.find(
+        (t) => t.symbol.toUpperCase() === ta.symbol.toUpperCase()
+      );
+      if (!existsInPortfolio) {
+        await addTicker(ta.symbol.toUpperCase(), ta.symbol, undefined);
+      }
+    }
+
     if (editingScheduleId) {
       await updateDCASchedule(editingScheduleId, {
         amount,
@@ -220,9 +244,21 @@ export default function InvestScreen() {
     resetSchedForm();
   };
 
-  const handleLogInvestment = async (scheduleId: string) => {
-    await logDCAInvestment(scheduleId);
+  const handleLogInvestment = (scheduleId: string) => {
+    const schedule = dcaSchedules.find((s) => s.id === scheduleId);
+    if (!schedule) return;
+    setLogConfirmModal({ scheduleId, targetAmount: schedule.amount });
+    setLogActualAmount(schedule.amount.toString());
+  };
+
+  const handleConfirmLog = async () => {
+    if (!logConfirmModal) return;
+    const actualAmount = parseFloat(logActualAmount) || 0;
+    if (actualAmount <= 0) return;
+    await logDCAInvestment(logConfirmModal.scheduleId);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setLogConfirmModal(null);
+    setLogActualAmount("");
   };
 
   const toggleSchedTicker = (tickerId: string, symbol: string) => {
@@ -322,6 +358,15 @@ export default function InvestScreen() {
                 </Pressable>
               </View>
             )}
+          </View>
+        )}
+
+        {acknowledgedDiscrepancies.length > 0 && !reconciliationInfo && (
+          <View style={styles.discrepancyInfoBanner}>
+            <Feather name="info" size={14} color={Colors.light.accent} />
+            <Text style={styles.discrepancyInfoText}>
+              Note: Investment aggregates are not perfectly aligned with Holding settings. Dashboard headline stats are currently based on your Holding settings.
+            </Text>
           </View>
         )}
 
@@ -849,6 +894,11 @@ export default function InvestScreen() {
                             placeholder="0"
                             placeholderTextColor={Colors.light.gray300}
                           />
+                          {alloc!.mode === "fixed" && alloc!.value > 0 && (parseFloat(schedAmount) || 0) > 0 && (
+                            <Text style={styles.schedTickerPctHint}>
+                              {((alloc!.value / (parseFloat(schedAmount) || 1)) * 100).toFixed(1)}%
+                            </Text>
+                          )}
                         </View>
                       )}
                     </View>
@@ -856,10 +906,15 @@ export default function InvestScreen() {
                 })}
               </View>
 
+              {schedTickerAllocTotal.exceeds && (
+                <Text style={styles.schedAllocError}>
+                  Ticker allocations cannot exceed the total DCA amount.
+                </Text>
+              )}
               <Pressable
-                style={[styles.saveBtn, (!schedAmount || parseFloat(schedAmount) <= 0) && styles.saveBtnDisabled]}
+                style={[styles.saveBtn, (!schedAmount || parseFloat(schedAmount) <= 0 || schedTickerAllocTotal.exceeds) && styles.saveBtnDisabled]}
                 onPress={handleSaveSchedule}
-                disabled={!schedAmount || parseFloat(schedAmount) <= 0}
+                disabled={!schedAmount || parseFloat(schedAmount) <= 0 || schedTickerAllocTotal.exceeds}
               >
                 <Text style={styles.saveBtnText}>{editingScheduleId ? "Save Changes" : "Create Schedule"}</Text>
               </Pressable>
@@ -917,6 +972,62 @@ export default function InvestScreen() {
               <Pressable
                 style={styles.syncModalKeepBtn}
                 onPress={() => setTickerDeleteConfirm(null)}
+              >
+                <Text style={styles.syncModalKeepText}>Cancel</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={!!logConfirmModal} animationType="fade" transparent>
+        <View style={styles.syncModalOverlay}>
+          <View style={[styles.syncModal, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
+            <View style={styles.syncModalHeader}>
+              <View style={styles.syncModalIconWrap}>
+                <Ionicons name="checkmark-circle" size={18} color={Colors.light.tint} />
+              </View>
+              <Text style={styles.syncModalTitle}>Log Investment</Text>
+            </View>
+            <Text style={styles.syncModalDesc}>
+              Target: {curr}{logConfirmModal?.targetAmount.toLocaleString()}. Enter the actual amount executed.
+            </Text>
+            <View style={styles.logConfirmInputRow}>
+              <Text style={styles.logConfirmCurr}>{curr}</Text>
+              <TextInput
+                style={styles.logConfirmInput}
+                value={logActualAmount}
+                onChangeText={setLogActualAmount}
+                keyboardType="decimal-pad"
+                selectTextOnFocus
+                autoFocus
+              />
+            </View>
+            {logConfirmModal && (() => {
+              const actual = parseFloat(logActualAmount) || 0;
+              const target = logConfirmModal.targetAmount;
+              const diff = actual - target;
+              if (Math.abs(diff) >= 0.01) {
+                return (
+                  <Text style={[styles.logVarianceText, diff > 0 ? styles.logVarianceOver : styles.logVarianceUnder]}>
+                    {diff > 0 ? "+" : "-"}{curr}{Math.abs(diff).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} {diff > 0 ? "over" : "under"} target
+                  </Text>
+                );
+              }
+              return null;
+            })()}
+            <View style={styles.syncModalActions}>
+              <Pressable
+                style={[styles.syncModalUpdateBtn, (!logActualAmount || (parseFloat(logActualAmount) || 0) <= 0) && { opacity: 0.5 }]}
+                onPress={handleConfirmLog}
+                disabled={!logActualAmount || (parseFloat(logActualAmount) || 0) <= 0}
+              >
+                <Ionicons name="checkmark" size={16} color={Colors.light.white} />
+                <Text style={styles.syncModalUpdateText}>Confirm & Log</Text>
+              </Pressable>
+              <Pressable
+                style={styles.syncModalKeepBtn}
+                onPress={() => { setLogConfirmModal(null); setLogActualAmount(""); }}
               >
                 <Text style={styles.syncModalKeepText}>Cancel</Text>
               </Pressable>
@@ -1925,5 +2036,71 @@ const styles = StyleSheet.create({
     fontFamily: "DMSans_500Medium",
     fontSize: 13,
     color: Colors.light.textSecondary,
+  },
+  discrepancyInfoBanner: {
+    flexDirection: "row" as const,
+    alignItems: "flex-start" as const,
+    gap: 8,
+    backgroundColor: "rgba(243, 166, 35, 0.08)",
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: "rgba(243, 166, 35, 0.15)",
+  },
+  discrepancyInfoText: {
+    flex: 1,
+    fontFamily: "DMSans_400Regular",
+    fontSize: 12,
+    color: Colors.light.textSecondary,
+    lineHeight: 17,
+  },
+  schedAllocError: {
+    fontFamily: "DMSans_500Medium",
+    fontSize: 13,
+    color: Colors.light.danger,
+    marginBottom: 8,
+    textAlign: "center" as const,
+  },
+  schedTickerPctHint: {
+    fontFamily: "DMSans_400Regular",
+    fontSize: 11,
+    color: Colors.light.textSecondary,
+    marginLeft: 4,
+  },
+  logConfirmInputRow: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    backgroundColor: Colors.light.inputBg,
+    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginVertical: 12,
+    borderWidth: 1,
+    borderColor: Colors.light.cardBorder,
+  },
+  logConfirmCurr: {
+    fontFamily: "DMSans_600SemiBold",
+    fontSize: 18,
+    color: Colors.light.textSecondary,
+    marginRight: 6,
+  },
+  logConfirmInput: {
+    flex: 1,
+    fontFamily: "DMSans_600SemiBold",
+    fontSize: 22,
+    color: Colors.light.text,
+  },
+  logVarianceText: {
+    fontFamily: "DMSans_500Medium",
+    fontSize: 13,
+    textAlign: "center" as const,
+    marginBottom: 8,
+  },
+  logVarianceOver: {
+    color: Colors.light.accent,
+  },
+  logVarianceUnder: {
+    color: Colors.light.tint,
   },
 });

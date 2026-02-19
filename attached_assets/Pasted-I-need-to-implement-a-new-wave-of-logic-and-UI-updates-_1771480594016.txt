@@ -1,0 +1,25 @@
+I need to implement a new wave of logic and UI updates to refine the user experience, specifically focusing on handling acknowledged discrepancies and upgrading the Dollar-Cost Averaging (DCA) setup and logging flows.
+
+Please implement the following updates:
+
+1. Discrepancy UI & Setup Navigation
+
+Investments Page Banner: If a user has acknowledged a discrepancy (e.g., isDiscrepancyAcknowledged === true) for a specific asset class, display a persistent, non-intrusive info banner at the top of the Investments page for that class. It should state: "Note: Investment aggregates are not perfectly aligned with Holding settings. Dashboard headline stats are currently based on your Holding settings."
+
+Setup Flow Back Button: In the initial onboarding/setup flow, if the user clicks "I don't need target allocations", ensure the subsequent screen includes a clear "Back" button so they can easily return to the previous step if they clicked it by mistake.
+
+2. DCA Schedule Creation Upgrades
+
+Allocation Validation: When creating a new DCA schedule, validate the inputs. If the user assigns specific amounts to tickers (e.g., $600 to IVV and $500 to VEU) that exceed the headline DCA Total (e.g., $1000), disable the Save/Create button and show an inline error: "Ticker allocations cannot exceed the total DCA amount."
+
+Percentage/Amount Toggle: In the DCA setup UI, allow the user to define their split either by fixed dollar amounts OR by percentage. If they use amounts, automatically calculate and display what percentage of the total DCA each ticker represents next to it.
+
+Global Ticker Search Integration: In the DCA setup, the "Search all tickers..." input must search the global database of tickers, not just the ones currently in the user's portfolio. If a user selects a net-new ticker here, the app must automatically add it to the Investments page ticker list with a $0 balance, ensuring it is properly linked to the bottom-up Holding sync logic we established previously.
+
+3. Flexible DCA Logging (Variance Tracking)
+
+Editable Logging: Currently, clicking "Log to Activity" automatically logs the exact target amount. Change this flow. Clicking "Log to Activity" should open a small confirmation modal or inline input showing the target amount, but allowing the user to edit the Actual Executed Amount.
+
+Variance Display: As the user edits the actual amount, dynamically display the variance from the target. For example, if the target is $1000 and they enter $1005, display a helper text saying "+$5 over target." Once logged, this actual amount is what should be pushed via the bottom-up sync to the top-level Holdings.
+
+Please review the relevant state slices and components, and provide the code to build out these features safely.
