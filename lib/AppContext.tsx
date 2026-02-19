@@ -352,7 +352,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const updated = tickers.filter((t) => t.id !== id);
     setTickersState(updated);
     await AppStorage.setTickers(updated);
-    if (removedTicker && removedTicker.allocation > 0) {
+    if (removedTicker && removedTicker.allocation > 0 && reconciliationTargets.length === 0) {
       const assetKey = getAssetKeyForTicker(removedTicker);
       if (assetKey) {
         setActualHoldingsState((prev) => {
@@ -363,7 +363,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         });
       }
     }
-  }, [tickers]);
+  }, [tickers, reconciliationTargets]);
 
   const updateTickerAllocations = useCallback(async (updates: { id: string; allocation: number }[]) => {
     const holdingDeltas: Record<string, number> = {};
@@ -383,7 +383,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
     setTickersState(updated);
     await AppStorage.setTickers(updated);
-    if (Object.keys(holdingDeltas).length > 0) {
+    if (Object.keys(holdingDeltas).length > 0 && reconciliationTargets.length === 0) {
       setActualHoldingsState((prev) => {
         const newHoldings = { ...prev };
         Object.entries(holdingDeltas).forEach(([key, delta]) => {
@@ -393,7 +393,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return newHoldings;
       });
     }
-  }, [tickers]);
+  }, [tickers, reconciliationTargets]);
 
   const addDCASchedule = useCallback(async (s: Omit<DCASchedule, "id" | "createdAt">) => {
     const newSchedule: DCASchedule = {
@@ -495,14 +495,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTickersState(updatedTickers);
     await AppStorage.setTickers(updatedTickers);
 
-    const newHoldings = { ...actualHoldings };
-    const classKeys = assetClasses.map((c) => c.key);
-    Object.entries(holdingDeltas).forEach(([key, delta]) => {
-      if (classKeys.includes(key)) {
-        newHoldings[key] = (newHoldings[key] || 0) + delta;
-      }
-    });
-    if (Object.keys(holdingDeltas).length > 0) {
+    if (Object.keys(holdingDeltas).length > 0 && reconciliationTargets.length === 0) {
+      const newHoldings = { ...actualHoldings };
+      const classKeys = assetClasses.map((c) => c.key);
+      Object.entries(holdingDeltas).forEach(([key, delta]) => {
+        if (classKeys.includes(key)) {
+          newHoldings[key] = (newHoldings[key] || 0) + delta;
+        }
+      });
       setActualHoldingsState(newHoldings);
       await AppStorage.setActualHoldings(newHoldings);
     }
@@ -517,7 +517,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const updatedLog = [newEntry, ...investmentLog];
     setInvestmentLogState(updatedLog);
     await AppStorage.setInvestmentLog(updatedLog);
-  }, [tickers, dcaSchedules, investmentLog, actualHoldings, assetClasses]);
+  }, [tickers, dcaSchedules, investmentLog, actualHoldings, assetClasses, reconciliationTargets]);
 
   const reverseDCAInvestment = useCallback(async (entryId: string) => {
     const entry = investmentLog.find((e) => e.id === entryId);

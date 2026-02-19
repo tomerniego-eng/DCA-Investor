@@ -1,0 +1,41 @@
+I need to fix a critical state management bug regarding how the app calculates totals during "Top-Down" versus "Bottom-Up" updates, apply the tolerance setting correctly, and update the UI terminology to be more user-friendly.
+
+Please implement the following exact logic and UI changes:
+
+1. Fix State Leakage: Isolate "Reconciliation Mode" Math
+
+The Bug: When a user triggers "Reconciliation Mode" (e.g., they set Stocks Holdings to $20,000, creating a discrepancy, and are sent to the Investments page), adding a new $19,000 ticker incorrectly adds to the top-level Holdings, making it $39,000. It is erroneously applying the bottom-up sync rule during a top-down flow.
+
+The Fix: Create a strict isReconciliationMode state flag.
+
+If (isReconciliationMode === true): The top-level Holding amount (Target) must be completely frozen. Any additions, deletions, or edits to tickers on this page should ONLY change the "Allocated" sum and the "Remaining" delta. Do not mutate the top-level Holdings.
+
+If (isReconciliationMode === false): This is normal Bottom-Up mode. Any manual ticker edits, new tickers added (e.g., $1,000 of NVDA), or logged DCA transactions MUST add/subtract that exact delta to the top-level Holdings amount.
+
+2. The "Incomplete Reconciliation" Escape Hatch
+
+Feature: If a user is in Reconciliation Mode (Target: $20k) and enters $19k worth of tickers, but wants to stop there, they need a way out without forcing a perfect match.
+
+UI Fix: If the remaining delta is outside the user's reconciliationTolerance, display a secondary button next to or below the ticker inputs that says: "Accept Discrepancy" (or "Save with Unallocated Cash").
+
+Action: Clicking this button exits Reconciliation Mode, saves the $19k ticker, leaves the top-level Holdings at $20k, and sets an isDiscrepancyAcknowledged flag so the warning doesn't immediately pop up again.
+
+3. Fix the "Save & Sync" Button Tolerance
+
+The Bug: The primary "Save & Sync" button currently only mounts if the remaining delta is exactly $0.00, completely ignoring the user's custom Tolerance setting.
+
+The Fix: Update the render condition for this button. It must appear as long as Math.abs(Remaining Delta) <= reconciliationTolerance.
+
+4. Terminology and UX Polish
+
+To make the app feel less like a strict accounting audit and more intuitive, please make the following text replacements across the app:
+
+Change "Holding Discrepancy" to "Balance Update Needed".
+
+Change "Reconciliation Mode" to "Allocate Balances".
+
+Change Modal Text: "Your total Holdings have been updated. Let's allocate this change to your specific investments."
+
+Change Banner Helper Text: "Update your individual investments below to match your new total target."
+
+Please review the context/state providers and ensure the isReconciliationMode flag properly isolates the math functions.

@@ -398,7 +398,7 @@ export default function SettingsScreen() {
               <Ionicons name="git-compare-outline" size={18} color="#3498DB" />
             </View>
             <View style={styles.cardInfo}>
-              <Text style={styles.cardLabel}>Reconciliation Tolerance</Text>
+              <Text style={styles.cardLabel}>Balance Tolerance</Text>
               <Text style={styles.cardDesc}>
                 {reconciliationTolerance === 0
                   ? "Exact match"
@@ -466,7 +466,30 @@ export default function SettingsScreen() {
           </View>
         )}
 
-        {totalHoldings > 0 && actualPercentages && (
+        {totalHoldings > 0 && actualPercentages && !targetAllocationsEnabled && (
+          <View style={styles.holdingsCard}>
+            <Text style={styles.holdingsTitle}>Portfolio Breakdown</Text>
+            {assetClasses.map((c) => {
+              const holdingAmount = actualHoldings[c.key] || 0;
+              if (holdingAmount <= 0) return null;
+              const pct = actualPercentages[c.key] || 0;
+              return (
+                <View key={c.key} style={styles.simpleBreakdownRow}>
+                  <View style={styles.simpleBreakdownLeft}>
+                    <View style={[styles.allocDot, { backgroundColor: assetColors[c.key] }]} />
+                    <Text style={styles.simpleBreakdownLabel}>{assetLabels[c.key]}</Text>
+                  </View>
+                  <View style={styles.simpleBreakdownRight}>
+                    <Text style={styles.simpleBreakdownAmount}>{curr}{holdingAmount.toLocaleString()}</Text>
+                    <Text style={styles.simpleBreakdownPct}>{pct.toFixed(1)}%</Text>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        )}
+
+        {totalHoldings > 0 && actualPercentages && targetAllocationsEnabled && (
           <View style={styles.holdingsCard}>
             <Text style={styles.holdingsTitle}>Portfolio Breakdown</Text>
             {assetClasses.map((c) => {
@@ -1002,9 +1025,9 @@ export default function SettingsScreen() {
               <View style={styles.mismatchIconCircle}>
                 <Feather name="alert-triangle" size={28} color={Colors.light.accent} />
               </View>
-              <Text style={styles.mismatchTitle}>Holding Discrepancy</Text>
+              <Text style={styles.mismatchTitle}>Balance Update Needed</Text>
               <Text style={styles.mismatchBody}>
-                Your entered total does not match your ticker allocations. You can save as-is or reconcile your tickers to match.
+                Your total holdings have been updated. Let's allocate this change to your specific investments.
               </Text>
 
               {holdingsMismatchInfo?.discrepancies.map((d, i) => (
@@ -1071,7 +1094,7 @@ export default function SettingsScreen() {
                 }}
               >
                 <Feather name="arrow-right" size={16} color={Colors.light.white} />
-                <Text style={styles.mismatchFixBtnText}>Reconcile Tickers</Text>
+                <Text style={styles.mismatchFixBtnText}>Allocate Balances</Text>
               </Pressable>
             </ScrollView>
           </View>
@@ -2181,5 +2204,37 @@ const styles = StyleSheet.create({
     fontFamily: "DMSans_400Regular",
     color: Colors.light.textSecondary,
     marginTop: 1,
+  },
+  simpleBreakdownRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "rgba(0,0,0,0.04)",
+  },
+  simpleBreakdownLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  simpleBreakdownLabel: {
+    fontFamily: "DMSans_500Medium",
+    fontSize: 14,
+    color: Colors.light.text,
+  },
+  simpleBreakdownRight: {
+    alignItems: "flex-end" as const,
+  },
+  simpleBreakdownAmount: {
+    fontFamily: "DMSans_600SemiBold",
+    fontSize: 14,
+    color: Colors.light.text,
+  },
+  simpleBreakdownPct: {
+    fontFamily: "DMSans_400Regular",
+    fontSize: 12,
+    color: Colors.light.textSecondary,
+    marginTop: 2,
   },
 });

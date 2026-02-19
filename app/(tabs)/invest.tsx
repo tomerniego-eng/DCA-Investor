@@ -59,6 +59,7 @@ export default function InvestScreen() {
     setActualHoldings,
     acknowledgeDiscrepancy,
     acknowledgedDiscrepancies,
+    reconciliationTolerance,
   } = useApp();
 
   const [showAddTicker, setShowAddTicker] = useState(false);
@@ -129,9 +130,10 @@ export default function InvestScreen() {
       const remaining = rt.targetTotal - currentAllocated;
       return { ...rt, currentAllocated, remaining };
     });
-    const allBalanced = items.every((i) => Math.abs(i.remaining) < 0.02);
-    return { items, allBalanced };
-  }, [reconciliationTargets, tickers, assetClasses]);
+    const effectiveTolerance = reconciliationTolerance === 0 ? 0.02 : reconciliationTolerance;
+    const allBalanced = items.every((i) => Math.abs(i.remaining) <= effectiveTolerance);
+    return { items, allBalanced, effectiveTolerance };
+  }, [reconciliationTargets, tickers, assetClasses, reconciliationTolerance]);
 
   const filteredTickers = useMemo(() => {
     const results = searchTickers(tickerSearch, selectedExchange, 50);
@@ -267,13 +269,13 @@ export default function InvestScreen() {
           <View style={styles.reconcileBanner}>
             <View style={styles.reconcileHeader}>
               <Feather name="refresh-cw" size={16} color={Colors.light.accent} />
-              <Text style={styles.reconcileTitle}>Reconciliation Mode</Text>
+              <Text style={styles.reconcileTitle}>Allocate Balances</Text>
               <Pressable onPress={() => { clearReconciliation(); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}>
                 <Feather name="x" size={18} color={Colors.light.gray400} />
               </Pressable>
             </View>
             <Text style={styles.reconcileSubtitle}>
-              Adjust your tickers to match the new holding totals from Settings.
+              Update your individual investments below to match your new total target.
             </Text>
             {reconciliationInfo.items.map((item) => (
               <View key={item.assetKey} style={styles.reconcileRow}>
@@ -281,8 +283,8 @@ export default function InvestScreen() {
                 <View style={styles.reconcileNums}>
                   <Text style={styles.reconcileNumLabel}>Target: <Text style={styles.reconcileNumVal}>{curr}{item.targetTotal.toLocaleString()}</Text></Text>
                   <Text style={styles.reconcileNumLabel}>Allocated: <Text style={styles.reconcileNumVal}>{curr}{item.currentAllocated.toLocaleString()}</Text></Text>
-                  <Text style={[styles.reconcileRemaining, Math.abs(item.remaining) < 0.02 ? styles.reconcileBalanced : item.remaining > 0 ? styles.reconcileUnder : styles.reconcileOver]}>
-                    {Math.abs(item.remaining) < 0.02 ? "Balanced" : item.remaining > 0 ? `+${curr}${item.remaining.toLocaleString()} remaining` : `-${curr}${Math.abs(item.remaining).toLocaleString()} over`}
+                  <Text style={[styles.reconcileRemaining, Math.abs(item.remaining) <= reconciliationInfo.effectiveTolerance ? styles.reconcileBalanced : item.remaining > 0 ? styles.reconcileUnder : styles.reconcileOver]}>
+                    {Math.abs(item.remaining) <= reconciliationInfo.effectiveTolerance ? "Balanced" : item.remaining > 0 ? `+${curr}${item.remaining.toLocaleString()} remaining` : `-${curr}${Math.abs(item.remaining).toLocaleString()} over`}
                   </Text>
                 </View>
               </View>
@@ -306,6 +308,18 @@ export default function InvestScreen() {
             ) : (
               <View style={styles.reconcilePendingWrap}>
                 <Text style={styles.reconcilePendingText}>Adjust tickers below to balance, then save.</Text>
+                <Pressable
+                  style={styles.reconcileAcceptBtn}
+                  onPress={async () => {
+                    const keys = reconciliationInfo.items.map((i) => i.assetKey);
+                    await acknowledgeDiscrepancy(keys);
+                    clearReconciliation();
+                    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  }}
+                >
+                  <Feather name="check" size={14} color={Colors.light.textSecondary} />
+                  <Text style={styles.reconcileAcceptBtnText}>Accept Discrepancy</Text>
+                </Pressable>
               </View>
             )}
           </View>
@@ -918,10 +932,10 @@ export default function InvestScreen() {
               <View style={styles.syncModalIconWrap}>
                 <Feather name="refresh-cw" size={18} color={Colors.light.tint} />
               </View>
-              <Text style={styles.syncModalTitle}>Update Holdings?</Text>
+              <Text style={styles.syncModalTitle}>Balance Update Needed</Text>
             </View>
             <Text style={styles.syncModalDesc}>
-              You added ticker amounts for asset classes where your holdings were set separately. Would you like to update your holdings in Settings to match your ticker totals?
+              Your total holdings have been updated. Let's allocate this change to your specific investments.
             </Text>
             <ScrollView style={styles.syncModalScroll} showsVerticalScrollIndicator={false}>
               {holdingSyncPrompt?.details.map((d, i) => (
@@ -1894,5 +1908,22 @@ const styles = StyleSheet.create({
     fontFamily: "DMSans_500Medium",
     color: Colors.light.textSecondary,
     fontStyle: "italic" as const,
+  },
+  reconcileAcceptBtn: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.15)",
+    marginTop: 8,
+  },
+  reconcileAcceptBtnText: {
+    fontFamily: "DMSans_500Medium",
+    fontSize: 13,
+    color: Colors.light.textSecondary,
   },
 });
