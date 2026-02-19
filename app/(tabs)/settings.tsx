@@ -45,7 +45,9 @@ import {
   SECURITY_TYPE_ASSET_CLASS_MAP,
   SecurityType,
   ASSET_CLASSES_WITHOUT_TICKERS,
+  AppStorage,
 } from "@/lib/storage";
+import { reloadAppAsync } from "expo";
 
 const DEFAULT_KEYS = DEFAULT_ASSET_CLASSES.map((c) => c.key);
 
@@ -393,6 +395,30 @@ export default function SettingsScreen() {
             })}
           </View>
         )}
+
+        <Pressable
+          style={styles.debugClearBtn}
+          onPress={() => {
+            Alert.alert(
+              "Clear All Data",
+              "This will erase all your data and return to the setup screen. Are you sure?",
+              [
+                { text: "Cancel", style: "cancel" },
+                {
+                  text: "Clear Everything",
+                  style: "destructive",
+                  onPress: async () => {
+                    await AppStorage.clearAll();
+                    reloadAppAsync();
+                  },
+                },
+              ]
+            );
+          }}
+        >
+          <Feather name="trash-2" size={16} color="#E74C3C" />
+          <Text style={styles.debugClearBtnText}>DEBUG: Clear All Data</Text>
+        </Pressable>
 
         <View style={styles.aboutCard}>
           <Text style={styles.aboutTitle}>Folio</Text>
@@ -1281,6 +1307,23 @@ const styles = StyleSheet.create({
   },
   rebalanceAmountUnder: {
     color: Colors.light.tintDark,
+  },
+  debugClearBtn: {
+    flexDirection: "row" as const,
+    alignItems: "center" as const,
+    justifyContent: "center" as const,
+    gap: 8,
+    marginTop: 24,
+    paddingVertical: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#E74C3C",
+    borderStyle: "dashed" as const,
+  },
+  debugClearBtnText: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: "#E74C3C",
   },
   aboutCard: {
     backgroundColor: Colors.light.card,
