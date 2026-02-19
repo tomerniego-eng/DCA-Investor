@@ -4,7 +4,9 @@
 Folio is a mobile app for defensive investors to manage dollar-cost averaging (DCA) investment strategies, track target capital allocations across asset classes, and maintain spending budgets. Built with Expo/React Native.
 
 ## Recent Changes
-- 2026-02-19: Holdings discrepancy: half-screen bottom sheet popup (not full-screen) with dark backdrop, "Save Without Fixing" and "Go to Investments" options
+- 2026-02-19: Top-down reconciliation flow: Settings holdings save triggers "Reconcile Tickers" option that navigates to Invest page with yellow reconciliation banner showing Target/Allocated/Remaining per asset class, real-time tracking, and "Save & Sync" when balanced
+- 2026-02-19: ReconciliationTarget state in AppContext (non-persisted, in-memory only) with setReconciliationTargets/clearReconciliation
+- 2026-02-19: Holdings discrepancy modal: "Save Without Fixing" and "Reconcile Tickers" options (half-screen bottom sheet with dark backdrop)
 - 2026-02-19: Delta-based sync: ticker deletions/reductions decrease holdings by the change amount (not reset to ticker total), preserving intentional discrepancies
 - 2026-02-19: updateTickerAllocations uses delta sync: changing a ticker from $5K to $3K decreases holdings by $2K
 - 2026-02-19: Removed auto-sync for single-ticker asset classes; all mismatches now show the discrepancy popup consistently
