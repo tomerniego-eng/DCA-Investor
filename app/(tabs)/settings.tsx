@@ -158,7 +158,6 @@ export default function SettingsScreen() {
   const isCustomRebalance = editNotifSettings.rebalanceThreshold > 0 && !REBALANCE_THRESHOLD_OPTIONS.find(o => o.value === editNotifSettings.rebalanceThreshold);
 
   const handleRemoveAssetClass = async (key: string) => {
-    if (DEFAULT_KEYS.includes(key)) return;
     await removeAssetClass(key);
     setEditAlloc((prev) => {
       const next = { ...prev };

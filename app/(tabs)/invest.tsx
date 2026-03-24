@@ -62,6 +62,8 @@ export default function InvestScreen() {
     addCustomEntry,
     updateCustomEntry,
     removeCustomEntry,
+    removeAssetClass,
+    allocation,
   } = useApp();
 
   const curr = profile?.currency || "$";
@@ -392,6 +394,17 @@ export default function InvestScreen() {
                   <Text style={styles.assetClassTotal}>
                     {curr}{classTotal.toLocaleString()}
                   </Text>
+                  {(allocation[ac.key] ?? 0) === 0 && (
+                    <Pressable
+                      style={styles.deleteClassBtn}
+                      onPress={() => {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                        removeAssetClass(ac.key);
+                      }}
+                    >
+                      <Feather name="trash-2" size={14} color={Colors.light.danger} />
+                    </Pressable>
+                  )}
                   <Pressable
                     style={styles.addPositionBtn}
                     onPress={() => {
@@ -1359,6 +1372,14 @@ const styles = StyleSheet.create({
     height: 28,
     borderRadius: 8,
     backgroundColor: Colors.light.emeraldMuted,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  deleteClassBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: Colors.light.dangerMuted,
     alignItems: "center",
     justifyContent: "center",
   },
