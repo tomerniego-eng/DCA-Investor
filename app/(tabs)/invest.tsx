@@ -369,6 +369,7 @@ export default function InvestScreen() {
         showsVerticalScrollIndicator={false}
       >
         <Text style={styles.pageTitle}>Investments</Text>
+        <Text style={styles.pageSubnote}>To add or remove asset classes, go to Target Allocation in Settings.</Text>
 
         {/* ── Portfolio Section ──────────────────────────────────────────── */}
         <View style={styles.section}>
@@ -1240,6 +1241,12 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontFamily: "DMSans_700Bold",
     color: Colors.light.text,
+    marginBottom: 4,
+  },
+  pageSubnote: {
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
     marginBottom: 20,
   },
   section: {
