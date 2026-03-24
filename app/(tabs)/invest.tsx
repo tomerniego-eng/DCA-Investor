@@ -699,121 +699,22 @@ export default function InvestScreen() {
       </ScrollView>
 
       {/* ── Add Ticker Modal ────────────────────────────────────────────── */}
-      <Modal visible={showAddTicker && !pendingTicker} animationType="slide" transparent>
+      <Modal visible={showAddTicker} animationType="slide" transparent>
         <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === "ios" ? "padding" : undefined}>
           <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                Add {addTickerAssetKey ? (assetLabels[addTickerAssetKey] || "Ticker") : "Ticker"}
-              </Text>
-              <Pressable onPress={() => { setShowAddTicker(false); setTickerSearch(""); setSelectedExchange("ALL"); setAddTickerAssetKey(null); }}>
-                <Feather name="x" size={24} color={Colors.light.text} />
-              </Pressable>
-            </View>
-            {addTickerAssetKey && TICKER_VALID_ASSET_KEYS.has(addTickerAssetKey) && (
-              <View style={styles.contextBadge}>
-                <Text style={styles.contextBadgeText}>
-                  {getAssetClassTickerCount(addTickerAssetKey)} tickers for {assetLabels[addTickerAssetKey]} · or add a custom asset below
-                </Text>
-              </View>
-            )}
-            <TextInput
-              style={styles.searchInput}
-              value={tickerSearch}
-              onChangeText={setTickerSearch}
-              placeholder="Search by symbol or name..."
-              placeholderTextColor={Colors.light.gray300}
-              autoFocus
-            />
-            <Pressable
-              style={styles.customAssetBtn}
-              onPress={() => {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                setShowAddTicker(false);
-                setTickerSearch("");
-                if (addTickerAssetKey) openAddCustomEntry(addTickerAssetKey);
-              }}
-            >
-              <Ionicons name="add-circle" size={18} color={Colors.light.tint} />
-              <Text style={styles.customAssetBtnText}>Add Custom Asset (No Ticker)</Text>
-            </Pressable>
-            <ScrollView style={styles.tickerList} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              {filteredTickers.map((t) => (
-                <Pressable
-                  key={t.symbol}
-                  style={styles.tickerOption}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    setPendingTicker(t);
-                    setPendingTickerAmount("");
-                  }}
-                >
-                  <View style={styles.tickerOptInfo}>
-                    <Text style={styles.tickerOptSymbol}>{t.symbol}</Text>
-                    <Text style={styles.tickerOptName}>{t.name}</Text>
-                  </View>
-                  <View style={styles.tickerOptRight}>
-                    <Text style={styles.tickerOptExchange}>{t.exchange}</Text>
-                    <Ionicons name="add-circle-outline" size={22} color={Colors.light.tint} />
-                  </View>
-                </Pressable>
-              ))}
-              {tickerSearch.length > 0 && filteredTickers.length === 0 && (
-                <View style={styles.noResults}>
-                  <Feather name="search" size={36} color={Colors.light.gray300} />
-                  <Text style={styles.noResultsTitle}>No matches for "{tickerSearch}"</Text>
-                  <Text style={styles.noResultsDesc}>Try a different search, or add it as a custom ticker below.</Text>
-                </View>
-              )}
-              {tickerSearch.length > 0 && (
-                <Pressable
-                  style={styles.customTickerBtn}
-                  onPress={() => {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    setPendingTicker({ symbol: tickerSearch.toUpperCase(), name: tickerSearch.toUpperCase(), exchange: "CUSTOM" });
-                    setPendingTickerAmount("");
-                  }}
-                >
-                  <Ionicons name="add-circle-outline" size={18} color={Colors.light.tint} />
-                  <Text style={styles.customTickerBtnText}>+ Add Custom Ticker "{tickerSearch.toUpperCase()}"</Text>
-                </Pressable>
-              )}
-              {tickerSearch.length === 0 && filteredTickers.length === 0 && addTickerAssetKey && !TICKER_VALID_ASSET_KEYS.has(addTickerAssetKey) && (
-                <View style={styles.noResults}>
-                  <Feather name="file-text" size={36} color={Colors.light.gray300} />
-                  <Text style={styles.noResultsTitle}>No listed tickers for this class</Text>
-                  <Text style={styles.noResultsDesc}>Use "Add Custom Asset" above to add a named position with an amount.</Text>
-                </View>
-              )}
-              {tickerSearch.length === 0 && filteredTickers.length > 0 && (
-                <Text style={styles.browseHint}>
-                  {addTickerAssetKey
-                    ? `Showing ${filteredTickers.length} of ${getAssetClassTickerCount(addTickerAssetKey)} tickers. Search to find more.`
-                    : `Showing ${filteredTickers.length} tickers. Search to find more.`}
-                </Text>
-              )}
-            </ScrollView>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
-
-      {/* ── Pending Ticker Amount Entry ──────────────────────────────────── */}
-      <Modal visible={!!pendingTicker} animationType="slide" transparent>
-        <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-          <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Set Holding Amount</Text>
-              <Pressable onPress={() => setPendingTicker(null)}>
-                <Feather name="x" size={24} color={Colors.light.text} />
-              </Pressable>
-            </View>
-            {pendingTicker && (
+            {pendingTicker ? (
               <>
-                <View style={styles.pendingTickerInfo}>
-                  <Text style={styles.pendingTickerSymbol}>{pendingTicker.symbol}</Text>
-                  <Text style={styles.pendingTickerName}>{pendingTicker.name}</Text>
+                <View style={styles.modalHeader}>
+                  <Pressable onPress={() => setPendingTicker(null)}>
+                    <Ionicons name="arrow-back" size={24} color={Colors.light.text} />
+                  </Pressable>
+                  <Text style={styles.modalTitle}>{pendingTicker.symbol}</Text>
+                  <Pressable onPress={() => { setPendingTicker(null); setShowAddTicker(false); setTickerSearch(""); setAddTickerAssetKey(null); }}>
+                    <Feather name="x" size={24} color={Colors.light.text} />
+                  </Pressable>
                 </View>
-                <Text style={styles.fieldLabel}>Current Holding Amount</Text>
+                <Text style={styles.pendingTickerName} numberOfLines={1}>{pendingTicker.name}</Text>
+                <Text style={styles.fieldLabel}>How much do you currently hold?</Text>
                 <View style={styles.amountRow}>
                   <Text style={styles.amountCurr}>{curr}</Text>
                   <TextInput
@@ -830,22 +731,9 @@ export default function InvestScreen() {
                 </View>
                 <View style={styles.pendingTickerActions}>
                   <Pressable
-                    style={styles.pendingCancelBtn}
-                    onPress={() => setPendingTicker(null)}
-                  >
-                    <Text style={styles.pendingCancelText}>Cancel</Text>
-                  </Pressable>
-                  <Pressable
-                    style={styles.saveBtn}
+                    style={styles.pendingSkipBtn}
                     onPress={async () => {
-                      const amount = parseFloat(pendingTickerAmount) || 0;
-                      await addTicker(
-                        pendingTicker.symbol,
-                        pendingTicker.name,
-                        pendingTicker.exchange !== "CUSTOM" ? pendingTicker.exchange : undefined,
-                        undefined,
-                        amount
-                      );
+                      await addTicker(pendingTicker.symbol, pendingTicker.name, pendingTicker.exchange !== "CUSTOM" ? pendingTicker.exchange : undefined, undefined, 0);
                       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                       setPendingTicker(null);
                       setShowAddTicker(false);
@@ -853,9 +741,118 @@ export default function InvestScreen() {
                       setAddTickerAssetKey(null);
                     }}
                   >
-                    <Text style={styles.saveBtnText}>Confirm</Text>
+                    <Text style={styles.pendingSkipText}>Skip for now</Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.pendingAddBtn}
+                    onPress={async () => {
+                      const amount = parseFloat(pendingTickerAmount) || 0;
+                      await addTicker(pendingTicker.symbol, pendingTicker.name, pendingTicker.exchange !== "CUSTOM" ? pendingTicker.exchange : undefined, undefined, amount);
+                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                      setPendingTicker(null);
+                      setShowAddTicker(false);
+                      setTickerSearch("");
+                      setAddTickerAssetKey(null);
+                    }}
+                  >
+                    <Ionicons name="checkmark" size={16} color={Colors.light.tint} />
+                    <Text style={styles.pendingAddText}>Add to Portfolio</Text>
                   </Pressable>
                 </View>
+              </>
+            ) : (
+              <>
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>
+                    Add {addTickerAssetKey ? (assetLabels[addTickerAssetKey] || "Ticker") : "Ticker"}
+                  </Text>
+                  <Pressable onPress={() => { setShowAddTicker(false); setTickerSearch(""); setSelectedExchange("ALL"); setAddTickerAssetKey(null); }}>
+                    <Feather name="x" size={24} color={Colors.light.text} />
+                  </Pressable>
+                </View>
+                {addTickerAssetKey && TICKER_VALID_ASSET_KEYS.has(addTickerAssetKey) && (
+                  <View style={styles.contextBadge}>
+                    <Text style={styles.contextBadgeText}>
+                      {getAssetClassTickerCount(addTickerAssetKey)} tickers for {assetLabels[addTickerAssetKey]} · or add a custom asset below
+                    </Text>
+                  </View>
+                )}
+                <TextInput
+                  style={styles.searchInput}
+                  value={tickerSearch}
+                  onChangeText={setTickerSearch}
+                  placeholder="Search by symbol or name..."
+                  placeholderTextColor={Colors.light.gray300}
+                  autoFocus
+                />
+                <Pressable
+                  style={styles.customAssetBtn}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    setShowAddTicker(false);
+                    setTickerSearch("");
+                    if (addTickerAssetKey) openAddCustomEntry(addTickerAssetKey);
+                  }}
+                >
+                  <Ionicons name="add-circle" size={18} color={Colors.light.tint} />
+                  <Text style={styles.customAssetBtnText}>Add Custom Asset (No Ticker)</Text>
+                </Pressable>
+                <ScrollView style={styles.tickerList} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+                  {filteredTickers.map((t) => (
+                    <Pressable
+                      key={t.symbol}
+                      style={styles.tickerOption}
+                      onPress={() => {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        setPendingTicker(t);
+                        setPendingTickerAmount("");
+                      }}
+                    >
+                      <View style={styles.tickerOptInfo}>
+                        <Text style={styles.tickerOptSymbol}>{t.symbol}</Text>
+                        <Text style={styles.tickerOptName}>{t.name}</Text>
+                      </View>
+                      <View style={styles.tickerOptRight}>
+                        <Text style={styles.tickerOptExchange}>{t.exchange}</Text>
+                        <Ionicons name="add-circle-outline" size={22} color={Colors.light.tint} />
+                      </View>
+                    </Pressable>
+                  ))}
+                  {tickerSearch.length > 0 && filteredTickers.length === 0 && (
+                    <View style={styles.noResults}>
+                      <Feather name="search" size={36} color={Colors.light.gray300} />
+                      <Text style={styles.noResultsTitle}>No matches for "{tickerSearch}"</Text>
+                      <Text style={styles.noResultsDesc}>Try a different search, or add it as a custom ticker below.</Text>
+                    </View>
+                  )}
+                  {tickerSearch.length > 0 && (
+                    <Pressable
+                      style={styles.customTickerBtn}
+                      onPress={() => {
+                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                        setPendingTicker({ symbol: tickerSearch.toUpperCase(), name: tickerSearch.toUpperCase(), exchange: "CUSTOM" });
+                        setPendingTickerAmount("");
+                      }}
+                    >
+                      <Ionicons name="add-circle-outline" size={18} color={Colors.light.tint} />
+                      <Text style={styles.customTickerBtnText}>+ Add Custom Ticker "{tickerSearch.toUpperCase()}"</Text>
+                    </Pressable>
+                  )}
+                  {tickerSearch.length === 0 && filteredTickers.length === 0 && addTickerAssetKey && !TICKER_VALID_ASSET_KEYS.has(addTickerAssetKey) && (
+                    <View style={styles.noResults}>
+                      <Feather name="file-text" size={36} color={Colors.light.gray300} />
+                      <Text style={styles.noResultsTitle}>No listed tickers for this class</Text>
+                      <Text style={styles.noResultsDesc}>Use "Add Custom Asset" above to add a named position with an amount.</Text>
+                    </View>
+                  )}
+                  {tickerSearch.length === 0 && filteredTickers.length > 0 && (
+                    <Text style={styles.browseHint}>
+                      {addTickerAssetKey
+                        ? `Showing ${filteredTickers.length} of ${getAssetClassTickerCount(addTickerAssetKey)} tickers. Search to find more.`
+                        : `Showing ${filteredTickers.length} tickers. Search to find more.`}
+                    </Text>
+                  )}
+                </ScrollView>
               </>
             )}
           </View>
@@ -2080,38 +2077,42 @@ const styles = StyleSheet.create({
     fontFamily: "DMSans_500Medium",
     color: Colors.light.tint,
   },
-  pendingTickerInfo: {
-    alignItems: "center",
-    paddingVertical: 16,
-    gap: 4,
-  },
-  pendingTickerSymbol: {
-    fontSize: 24,
-    fontFamily: "DMSans_700Bold",
-    color: Colors.light.text,
-  },
   pendingTickerName: {
+    fontSize: 13,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginBottom: 16,
+  },
+  pendingTickerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 20,
+    gap: 12,
+  },
+  pendingSkipBtn: {
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+  },
+  pendingSkipText: {
     fontSize: 14,
     fontFamily: "DMSans_400Regular",
     color: Colors.light.textSecondary,
   },
-  pendingTickerActions: {
+  pendingAddBtn: {
     flexDirection: "row",
-    gap: 12,
-    marginTop: 20,
-  },
-  pendingCancelBtn: {
-    flex: 1,
-    height: 52,
-    borderRadius: 14,
-    backgroundColor: Colors.light.inputBg,
     alignItems: "center",
-    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    borderColor: Colors.light.tint,
   },
-  pendingCancelText: {
-    fontSize: 16,
+  pendingAddText: {
+    fontSize: 14,
     fontFamily: "DMSans_600SemiBold",
-    color: Colors.light.textSecondary,
+    color: Colors.light.tint,
   },
   schedModeRow: {
     flexDirection: "row",

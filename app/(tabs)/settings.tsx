@@ -618,6 +618,9 @@ export default function SettingsScreen() {
                   {assetClasses.map((c) => {
                     const key = c.key;
                     const isDefault = DEFAULT_KEYS.includes(key);
+                    const holdingValue = actualHoldings[key] || 0;
+                    const canDelete = !isDefault && holdingValue === 0;
+                    const hasBalance = !isDefault && holdingValue > 0;
                     return (
                       <View key={key} style={styles.allocRow}>
                         <View style={styles.allocLabel}>
@@ -638,7 +641,7 @@ export default function SettingsScreen() {
                             />
                             <Text style={styles.allocPercent}>%</Text>
                           </View>
-                          {!isDefault && (
+                          {canDelete && (
                             <Pressable
                               onPress={() => handleRemoveAssetClass(key)}
                               style={styles.removeAssetBtn}
@@ -646,10 +649,21 @@ export default function SettingsScreen() {
                               <Feather name="trash-2" size={14} color={Colors.light.danger} />
                             </Pressable>
                           )}
+                          {hasBalance && (
+                            <View style={[styles.removeAssetBtn, { opacity: 0.3 }]}>
+                              <Feather name="trash-2" size={14} color={Colors.light.gray300} />
+                            </View>
+                          )}
                         </View>
                       </View>
                     );
                   })}
+                  <View style={styles.allocDeleteNote}>
+                    <Feather name="info" size={12} color={Colors.light.textSecondary} />
+                    <Text style={styles.allocDeleteNoteText}>
+                      Custom classes can only be removed when their holding value is zero.
+                    </Text>
+                  </View>
                   <Pressable
                     style={[styles.saveBtn, allocTotal !== 100 && styles.saveBtnDisabled]}
                     onPress={saveAllocation}
@@ -1406,6 +1420,21 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.dangerMuted,
     alignItems: "center",
     justifyContent: "center",
+  },
+  allocDeleteNote: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 6,
+    marginTop: 4,
+    marginBottom: 8,
+    paddingHorizontal: 2,
+  },
+  allocDeleteNoteText: {
+    flex: 1,
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    lineHeight: 17,
   },
   assetClassOption: {
     flexDirection: "row",
