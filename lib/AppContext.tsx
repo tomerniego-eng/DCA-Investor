@@ -9,25 +9,21 @@ import {
   SecurityType,
   inferSecurityType,
   DCASchedule,
-  DCATickerAllocation,
   SpendingCategory,
   InvestmentLogEntry,
   SpendingLogEntry,
   NotificationSettings,
   BudgetConfig,
+  CustomEntry,
   DEFAULT_ASSET_CLASSES,
   DEFAULT_ALLOCATION,
-  DEFAULT_HOLDINGS,
   DEFAULT_SPENDING,
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_BUDGET_CONFIG,
   buildDefaultAllocation,
-  buildDefaultHoldings,
-  computeHoldingsFromTickers,
   getAssetKeyForTicker,
   computeTickerTotalsByAssetKey,
-  SECURITY_TYPE_ASSET_CLASS_MAP,
-  ASSET_CLASSES_WITHOUT_TICKERS,
+  TICKER_VALID_ASSET_KEYS,
 } from "./storage";
 import * as Crypto from "expo-crypto";
 
@@ -57,40 +53,24 @@ interface AppContextValue {
   budgetConfig: BudgetConfig;
   setBudgetConfig: (c: BudgetConfig) => Promise<void>;
   actualHoldings: ActualHoldings;
-  setActualHoldings: (h: ActualHoldings) => Promise<void>;
   investmentLog: InvestmentLogEntry[];
   addInvestmentLog: (entry: Omit<InvestmentLogEntry, "id">) => Promise<void>;
   logDCAInvestment: (scheduleId: string, actualAmount?: number) => Promise<void>;
   reverseDCAInvestment: (entryId: string) => Promise<void>;
   updateInvestmentLog: (id: string, updates: Partial<InvestmentLogEntry>) => Promise<void>;
   removeInvestmentLog: (id: string) => Promise<void>;
-  syncTickerHoldings: () => Promise<void>;
   tickerTotalsByAssetKey: Record<string, number>;
   spendingLog: SpendingLogEntry[];
   addSpendingLog: (entry: Omit<SpendingLogEntry, "id">) => Promise<void>;
   totalHoldings: number;
   notificationSettings: NotificationSettings;
   setNotificationSettings: (n: NotificationSettings) => Promise<void>;
-  unsyncedHoldingKeys: string[];
-  addUnsyncedHoldingKeys: (keys: string[]) => Promise<void>;
-  removeUnsyncedHoldingKeys: (keys: string[]) => Promise<void>;
-  syncHoldingsForKeys: (keys: string[]) => Promise<void>;
-  reconciliationTargets: ReconciliationTarget[];
-  setReconciliationTargets: (targets: ReconciliationTarget[]) => void;
-  clearReconciliation: () => void;
   targetAllocationsEnabled: boolean;
   setTargetAllocationsEnabled: (v: boolean) => Promise<void>;
-  reconciliationTolerance: number;
-  setReconciliationTolerance: (v: number) => Promise<void>;
-  acknowledgedDiscrepancies: string[];
-  acknowledgeDiscrepancy: (keys: string[]) => Promise<void>;
-  clearAcknowledgedDiscrepancy: (keys: string[]) => Promise<void>;
-}
-
-export interface ReconciliationTarget {
-  assetKey: string;
-  label: string;
-  targetTotal: number;
+  customEntries: CustomEntry[];
+  addCustomEntry: (assetKey: string, label: string, amount: number) => Promise<void>;
+  updateCustomEntry: (id: string, label: string, amount: number) => Promise<void>;
+  removeCustomEntry: (id: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -105,19 +85,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [dcaSchedules, setDCASchedulesState] = useState<DCASchedule[]>([]);
   const [spendingBudget, setSpendingBudgetState] = useState<SpendingCategory[]>(DEFAULT_SPENDING);
   const [budgetConfig, setBudgetConfigState] = useState<BudgetConfig>(DEFAULT_BUDGET_CONFIG);
-  const [actualHoldings, setActualHoldingsState] = useState<ActualHoldings>(DEFAULT_HOLDINGS);
   const [investmentLog, setInvestmentLogState] = useState<InvestmentLogEntry[]>([]);
   const [spendingLog, setSpendingLogState] = useState<SpendingLogEntry[]>([]);
   const [notificationSettings, setNotificationSettingsState] = useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS);
-  const [unsyncedHoldingKeys, setUnsyncedHoldingKeysState] = useState<string[]>([]);
-  const [reconciliationTargets, setReconciliationTargets] = useState<ReconciliationTarget[]>([]);
   const [targetAllocationsEnabled, setTargetAllocationsEnabledState] = useState(true);
-  const [reconciliationTolerance, setReconciliationToleranceState] = useState(0);
-  const [acknowledgedDiscrepancies, setAcknowledgedDiscrepanciesState] = useState<string[]>([]);
+  const [customEntries, setCustomEntriesState] = useState<CustomEntry[]>([]);
 
   useEffect(() => {
     (async () => {
-      const [ob, pr, ac, al, ti, ds, sb, bc, ah, il, sl, ns, uhk, tae, rtol, adis] = await Promise.all([
+      const [ob, pr, ac, al, ti, ds, sb, bc, il, sl, ns, tae, ce] = await Promise.all([
         AppStorage.isOnboardingDone(),
         AppStorage.getProfile(),
         AppStorage.getAssetClasses(),
@@ -126,20 +102,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
         AppStorage.getDCASchedules(),
         AppStorage.getSpendingBudget(),
         AppStorage.getBudgetConfig(),
-        AppStorage.getActualHoldings(),
         AppStorage.getInvestmentLog(),
         AppStorage.getSpendingLog(),
         AppStorage.getNotificationSettings(),
-        AppStorage.getUnsyncedHoldingKeys(),
         AppStorage.getTargetAllocationsEnabled(),
-        AppStorage.getReconciliationTolerance(),
-        AppStorage.getAcknowledgedDiscrepancies(),
+        AppStorage.getCustomEntries(),
       ]);
-      setUnsyncedHoldingKeysState(uhk || []);
+
       setTargetAllocationsEnabledState(tae);
-      setReconciliationToleranceState(rtol);
-      setAcknowledgedDiscrepanciesState(adis || []);
       setOnboardingDoneState(ob);
+
       if (pr) {
         const migrated = { ...pr };
         if ((migrated as any).brokerage && !migrated.brokerages) {
@@ -147,9 +119,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           delete (migrated as any).brokerage;
           await AppStorage.setProfile(migrated);
         }
-        if (!migrated.brokerages) {
-          migrated.brokerages = [];
-        }
+        if (!migrated.brokerages) migrated.brokerages = [];
         setProfileState(migrated);
       } else {
         setProfileState(pr);
@@ -159,21 +129,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setAssetClassesState(classes);
 
       const mergedAlloc: AssetAllocation = {};
-      classes.forEach((c) => {
-        mergedAlloc[c.key] = al[c.key] ?? 0;
-      });
+      classes.forEach((c) => { mergedAlloc[c.key] = al[c.key] ?? 0; });
       setAllocationState(mergedAlloc);
       if (JSON.stringify(mergedAlloc) !== JSON.stringify(al)) {
         await AppStorage.setAllocation(mergedAlloc);
-      }
-
-      const mergedHoldings: ActualHoldings = {};
-      classes.forEach((c) => {
-        mergedHoldings[c.key] = ah[c.key] ?? 0;
-      });
-      setActualHoldingsState(mergedHoldings);
-      if (JSON.stringify(mergedHoldings) !== JSON.stringify(ah)) {
-        await AppStorage.setActualHoldings(mergedHoldings);
       }
 
       const migratedTickers = ti.map((t: any) => ({
@@ -207,9 +166,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setBudgetConfigState(bc || DEFAULT_BUDGET_CONFIG);
       setInvestmentLogState(il);
       setSpendingLogState(sl);
+      setCustomEntriesState(ce || []);
+
+      // One-time migration: if no custom entries exist, try to migrate legacy manual holdings
+      // for non-ticker asset classes from old storage
+      if (!ce || ce.length === 0) {
+        const legacyHoldings = await AppStorage.getActualHoldings();
+        const migratedEntries: CustomEntry[] = [];
+        classes.forEach((cls) => {
+          if (!TICKER_VALID_ASSET_KEYS.has(cls.key)) {
+            const amount = legacyHoldings[cls.key] || 0;
+            if (amount > 0) {
+              migratedEntries.push({
+                id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}-${cls.key}`,
+                assetKey: cls.key,
+                label: cls.label,
+                amount,
+                createdAt: new Date().toISOString(),
+              });
+            }
+          }
+        });
+        if (migratedEntries.length > 0) {
+          setCustomEntriesState(migratedEntries);
+          await AppStorage.setCustomEntries(migratedEntries);
+        }
+      }
+
       setLoading(false);
     })();
   }, []);
+
+  // ─── Derived State ────────────────────────────────────────────────────────
 
   const assetLabels = useMemo(() => {
     const m: Record<string, string> = {};
@@ -222,6 +210,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
     assetClasses.forEach((c) => { m[c.key] = c.color; });
     return m;
   }, [assetClasses]);
+
+  // Single Source of Truth: actualHoldings is derived from tickers + customEntries
+  const actualHoldings = useMemo<ActualHoldings>(() => {
+    const holdings: ActualHoldings = {};
+    assetClasses.forEach((c) => { holdings[c.key] = 0; });
+    // Ticker-valid classes: aggregate from tickers via security type mapping
+    tickers.forEach((t) => {
+      const key = getAssetKeyForTicker(t);
+      if (key && TICKER_VALID_ASSET_KEYS.has(key) && holdings[key] !== undefined) {
+        holdings[key] = (holdings[key] || 0) + t.allocation;
+      }
+    });
+    // Non-ticker classes: aggregate from custom entries
+    customEntries.forEach((e) => {
+      if (holdings[e.assetKey] !== undefined && !TICKER_VALID_ASSET_KEYS.has(e.assetKey)) {
+        holdings[e.assetKey] = (holdings[e.assetKey] || 0) + e.amount;
+      }
+    });
+    return holdings;
+  }, [tickers, customEntries, assetClasses]);
+
+  const tickerTotalsByAssetKey = useMemo(() => {
+    return computeTickerTotalsByAssetKey(tickers, assetClasses);
+  }, [tickers, assetClasses]);
+
+  const totalHoldings = useMemo(() => {
+    return Object.values(actualHoldings).reduce((sum, v) => sum + v, 0);
+  }, [actualHoldings]);
+
+  // ─── Actions ─────────────────────────────────────────────────────────────
 
   const setOnboardingDone = useCallback(async (v: boolean) => {
     setOnboardingDoneState(v);
@@ -240,10 +258,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const newAlloc = { ...allocation, [def.key]: 0 };
     setAllocationState(newAlloc);
     await AppStorage.setAllocation(newAlloc);
-    const newHold = { ...actualHoldings, [def.key]: 0 };
-    setActualHoldingsState(newHold);
-    await AppStorage.setActualHoldings(newHold);
-  }, [assetClasses, allocation, actualHoldings]);
+  }, [assetClasses, allocation]);
 
   const removeAssetClass = useCallback(async (key: string) => {
     const updated = assetClasses.filter((c) => c.key !== key);
@@ -253,11 +268,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     delete newAlloc[key];
     setAllocationState(newAlloc);
     await AppStorage.setAllocation(newAlloc);
-    const newHold = { ...actualHoldings };
-    delete newHold[key];
-    setActualHoldingsState(newHold);
-    await AppStorage.setActualHoldings(newHold);
-  }, [assetClasses, allocation, actualHoldings]);
+    // Remove custom entries for this class
+    const updatedEntries = customEntries.filter((e) => e.assetKey !== key);
+    setCustomEntriesState(updatedEntries);
+    await AppStorage.setCustomEntries(updatedEntries);
+    // Remove tickers that map to this class (if ticker-valid)
+    if (TICKER_VALID_ASSET_KEYS.has(key)) {
+      const updatedTickers = tickers.filter((t) => getAssetKeyForTicker(t) !== key);
+      setTickersState(updatedTickers);
+      await AppStorage.setTickers(updatedTickers);
+    }
+  }, [assetClasses, allocation, customEntries, tickers]);
 
   const setAllocation = useCallback(async (a: AssetAllocation) => {
     setAllocationState(a);
@@ -280,120 +301,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await AppStorage.setTickers(updated);
   }, [tickers]);
 
-  const addUnsyncedHoldingKeys = useCallback(async (keys: string[]) => {
-    setUnsyncedHoldingKeysState((prev) => {
-      const updated = Array.from(new Set([...prev, ...keys]));
-      AppStorage.setUnsyncedHoldingKeys(updated);
-      return updated;
-    });
-  }, []);
-
-  const removeUnsyncedHoldingKeys = useCallback(async (keys: string[]) => {
-    const keySet = new Set(keys);
-    setUnsyncedHoldingKeysState((prev) => {
-      const updated = prev.filter((k) => !keySet.has(k));
-      AppStorage.setUnsyncedHoldingKeys(updated);
-      return updated;
-    });
-  }, []);
-
-  const syncHoldingsForKeys = useCallback(async (keys: string[]) => {
-    const totals = computeTickerTotalsByAssetKey(tickers, assetClasses);
-    setActualHoldingsState((prev) => {
-      const newHoldings = { ...prev };
-      let changed = false;
-      keys.forEach((key) => {
-        const total = totals[key] || 0;
-        if (Math.abs((newHoldings[key] || 0) - total) >= 0.01) {
-          newHoldings[key] = total;
-          changed = true;
-        }
-      });
-      if (changed) {
-        AppStorage.setActualHoldings(newHoldings);
-        return newHoldings;
-      }
-      return prev;
-    });
-    const keySet = new Set(keys);
-    setUnsyncedHoldingKeysState((prev) => {
-      const updated = prev.filter((k) => !keySet.has(k));
-      AppStorage.setUnsyncedHoldingKeys(updated);
-      return updated;
-    });
-  }, [tickers, assetClasses]);
-
-  const syncHoldingsFromTickers = useCallback(async (tickerList: Ticker[]) => {
-    const newTotals = computeTickerTotalsByAssetKey(tickerList, assetClasses);
-    setActualHoldingsState((prev) => {
-      const newHoldings = { ...prev };
-      let changed = false;
-      const allTickerAssetKeys = new Set(
-        tickerList.map((t) => getAssetKeyForTicker(t)).filter(Boolean)
-      );
-      allTickerAssetKeys.forEach((key) => {
-        if (unsyncedHoldingKeys.includes(key)) return;
-        const total = newTotals[key] || 0;
-        if (Math.abs((newHoldings[key] || 0) - total) >= 0.01) {
-          newHoldings[key] = total;
-          changed = true;
-        }
-      });
-      if (changed) {
-        AppStorage.setActualHoldings(newHoldings);
-        return newHoldings;
-      }
-      return prev;
-    });
-  }, [assetClasses, unsyncedHoldingKeys]);
-
   const removeTicker = useCallback(async (id: string) => {
-    const removedTicker = tickers.find((t) => t.id === id);
     const updated = tickers.filter((t) => t.id !== id);
     setTickersState(updated);
     await AppStorage.setTickers(updated);
-    if (removedTicker && removedTicker.allocation > 0 && reconciliationTargets.length === 0) {
-      const assetKey = getAssetKeyForTicker(removedTicker);
-      if (assetKey) {
-        setActualHoldingsState((prev) => {
-          const newHoldings = { ...prev };
-          newHoldings[assetKey] = Math.max(0, (newHoldings[assetKey] || 0) - removedTicker.allocation);
-          AppStorage.setActualHoldings(newHoldings);
-          return newHoldings;
-        });
-      }
-    }
-  }, [tickers, reconciliationTargets]);
+  }, [tickers]);
 
   const updateTickerAllocations = useCallback(async (updates: { id: string; allocation: number }[]) => {
-    const holdingDeltas: Record<string, number> = {};
-    for (const u of updates) {
-      const oldTicker = tickers.find((t) => t.id === u.id);
-      if (oldTicker) {
-        const delta = u.allocation - oldTicker.allocation;
-        if (Math.abs(delta) >= 0.01) {
-          const assetKey = getAssetKeyForTicker(oldTicker);
-          if (assetKey) holdingDeltas[assetKey] = (holdingDeltas[assetKey] || 0) + delta;
-        }
-      }
-    }
     const updated = tickers.map((t) => {
       const u = updates.find((u) => u.id === t.id);
       return u ? { ...t, allocation: u.allocation } : t;
     });
     setTickersState(updated);
     await AppStorage.setTickers(updated);
-    if (Object.keys(holdingDeltas).length > 0 && reconciliationTargets.length === 0) {
-      setActualHoldingsState((prev) => {
-        const newHoldings = { ...prev };
-        Object.entries(holdingDeltas).forEach(([key, delta]) => {
-          newHoldings[key] = Math.max(0, (newHoldings[key] || 0) + delta);
-        });
-        AppStorage.setActualHoldings(newHoldings);
-        return newHoldings;
-      });
-    }
-  }, [tickers, reconciliationTargets]);
+  }, [tickers]);
 
   const addDCASchedule = useCallback(async (s: Omit<DCASchedule, "id" | "createdAt">) => {
     const newSchedule: DCASchedule = {
@@ -428,20 +349,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await AppStorage.setBudgetConfig(c);
   }, []);
 
-  const setActualHoldings = useCallback(async (h: ActualHoldings) => {
-    setActualHoldingsState(h);
-    await AppStorage.setActualHoldings(h);
-  }, []);
-
-  const syncTickerHoldings = useCallback(async (tickerList?: Ticker[]) => {
-    const currentTickers = tickerList || tickers;
-    const newHoldings = computeHoldingsFromTickers(currentTickers, actualHoldings, assetClasses);
-    if (JSON.stringify(newHoldings) !== JSON.stringify(actualHoldings)) {
-      setActualHoldingsState(newHoldings);
-      await AppStorage.setActualHoldings(newHoldings);
-    }
-  }, [tickers, actualHoldings, assetClasses]);
-
   const logDCAInvestment = useCallback(async (scheduleId: string, actualAmount?: number) => {
     const schedule = dcaSchedules.find((s) => s.id === scheduleId);
     if (!schedule) return;
@@ -452,7 +359,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let tickerAmounts: { symbol: string; amount: number }[];
     let logAmount: number;
     let updatedTickers = [...tickers];
-    const holdingDeltas: Record<string, number> = {};
 
     if (schedule.tickerAllocations && schedule.tickerAllocations.length > 0) {
       tickerAmounts = [];
@@ -465,51 +371,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
         tickerAmounts.push({ symbol: ta.symbol, amount: scaledAmount });
 
         let existingIdx = updatedTickers.findIndex((t) => t.symbol.toUpperCase() === ta.symbol.toUpperCase());
-        if (existingIdx < 0) {
-          existingIdx = updatedTickers.findIndex((t) => t.id === ta.tickerId);
-        }
+        if (existingIdx < 0) existingIdx = updatedTickers.findIndex((t) => t.id === ta.tickerId);
         if (existingIdx >= 0) {
           updatedTickers[existingIdx] = {
             ...updatedTickers[existingIdx],
             allocation: updatedTickers[existingIdx].allocation + scaledAmount,
           };
-          const assetKey = getAssetKeyForTicker(updatedTickers[existingIdx]);
-          if (assetKey) holdingDeltas[assetKey] = (holdingDeltas[assetKey] || 0) + scaledAmount;
         } else {
-          const newTicker: Ticker = {
+          updatedTickers.push({
             id: Crypto.randomUUID(),
             symbol: ta.symbol.toUpperCase(),
             name: ta.symbol,
             allocation: scaledAmount,
             securityType: inferSecurityType(ta.symbol, ""),
-          };
-          updatedTickers.push(newTicker);
-          const assetKey = getAssetKeyForTicker(newTicker);
-          if (assetKey) holdingDeltas[assetKey] = (holdingDeltas[assetKey] || 0) + scaledAmount;
+          });
         }
       }
       logAmount = tickerAmounts.reduce((s, t) => s + t.amount, 0) || effectiveAmount;
     } else {
-      tickerAmounts = tickers
-        .filter((t) => t.allocation > 0)
-        .map((t) => ({ symbol: t.symbol, amount: t.allocation }));
+      tickerAmounts = tickers.filter((t) => t.allocation > 0).map((t) => ({ symbol: t.symbol, amount: t.allocation }));
       logAmount = effectiveAmount;
     }
 
     setTickersState(updatedTickers);
     await AppStorage.setTickers(updatedTickers);
-
-    if (Object.keys(holdingDeltas).length > 0 && reconciliationTargets.length === 0) {
-      const newHoldings = { ...actualHoldings };
-      const classKeys = assetClasses.map((c) => c.key);
-      Object.entries(holdingDeltas).forEach(([key, delta]) => {
-        if (classKeys.includes(key)) {
-          newHoldings[key] = (newHoldings[key] || 0) + delta;
-        }
-      });
-      setActualHoldingsState(newHoldings);
-      await AppStorage.setActualHoldings(newHoldings);
-    }
 
     const newEntry: InvestmentLogEntry = {
       id: Crypto.randomUUID(),
@@ -521,21 +406,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const updatedLog = [newEntry, ...investmentLog];
     setInvestmentLogState(updatedLog);
     await AppStorage.setInvestmentLog(updatedLog);
-  }, [tickers, dcaSchedules, investmentLog, actualHoldings, assetClasses, reconciliationTargets]);
+  }, [tickers, dcaSchedules, investmentLog]);
 
   const reverseDCAInvestment = useCallback(async (entryId: string) => {
     const entry = investmentLog.find((e) => e.id === entryId);
     if (!entry) return;
 
     let updatedTickers = [...tickers];
-    const holdingDeltas: Record<string, number> = {};
-
     for (const ta of entry.tickers) {
       const idx = updatedTickers.findIndex((t) => t.symbol.toUpperCase() === ta.symbol.toUpperCase());
       if (idx >= 0) {
         const newAlloc = Math.max(0, updatedTickers[idx].allocation - ta.amount);
-        const assetKey = getAssetKeyForTicker(updatedTickers[idx]);
-        if (assetKey) holdingDeltas[assetKey] = (holdingDeltas[assetKey] || 0) - ta.amount;
         updatedTickers[idx] = { ...updatedTickers[idx], allocation: newAlloc };
       }
     }
@@ -543,20 +424,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTickersState(updatedTickers);
     await AppStorage.setTickers(updatedTickers);
 
-    const newHoldings = { ...actualHoldings };
-    const classKeys = assetClasses.map((c) => c.key);
-    Object.entries(holdingDeltas).forEach(([key, delta]) => {
-      if (classKeys.includes(key)) {
-        newHoldings[key] = Math.max(0, (newHoldings[key] || 0) + delta);
-      }
-    });
-    setActualHoldingsState(newHoldings);
-    await AppStorage.setActualHoldings(newHoldings);
-
     const updatedLog = investmentLog.filter((e) => e.id !== entryId);
     setInvestmentLogState(updatedLog);
     await AppStorage.setInvestmentLog(updatedLog);
-  }, [tickers, investmentLog, actualHoldings, assetClasses]);
+  }, [tickers, investmentLog]);
 
   const addInvestmentLog = useCallback(async (entry: Omit<InvestmentLogEntry, "id">) => {
     const newEntry: InvestmentLogEntry = { ...entry, id: Crypto.randomUUID() };
@@ -589,44 +460,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await AppStorage.setNotificationSettings(n);
   }, []);
 
-  const clearReconciliation = useCallback(() => {
-    setReconciliationTargets([]);
-  }, []);
-
   const setTargetAllocationsEnabled = useCallback(async (v: boolean) => {
     setTargetAllocationsEnabledState(v);
     await AppStorage.setTargetAllocationsEnabled(v);
   }, []);
 
-  const setReconciliationTolerance = useCallback(async (v: number) => {
-    setReconciliationToleranceState(v);
-    await AppStorage.setReconciliationTolerance(v);
-  }, []);
+  const addCustomEntry = useCallback(async (assetKey: string, label: string, amount: number) => {
+    const newEntry: CustomEntry = {
+      id: `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+      assetKey,
+      label,
+      amount,
+      createdAt: new Date().toISOString(),
+    };
+    const updated = [...customEntries, newEntry];
+    setCustomEntriesState(updated);
+    await AppStorage.setCustomEntries(updated);
+  }, [customEntries]);
 
-  const acknowledgeDiscrepancy = useCallback(async (keys: string[]) => {
-    setAcknowledgedDiscrepanciesState((prev) => {
-      const updated = Array.from(new Set([...prev, ...keys]));
-      AppStorage.setAcknowledgedDiscrepancies(updated);
-      return updated;
-    });
-  }, []);
+  const updateCustomEntry = useCallback(async (id: string, label: string, amount: number) => {
+    const updated = customEntries.map((e) => e.id === id ? { ...e, label, amount } : e);
+    setCustomEntriesState(updated);
+    await AppStorage.setCustomEntries(updated);
+  }, [customEntries]);
 
-  const clearAcknowledgedDiscrepancy = useCallback(async (keys: string[]) => {
-    const keySet = new Set(keys);
-    setAcknowledgedDiscrepanciesState((prev) => {
-      const updated = prev.filter((k) => !keySet.has(k));
-      AppStorage.setAcknowledgedDiscrepancies(updated);
-      return updated;
-    });
-  }, []);
-
-  const totalHoldings = useMemo(() => {
-    return Object.values(actualHoldings).reduce((sum, v) => sum + v, 0);
-  }, [actualHoldings]);
-
-  const tickerTotalsByAssetKey = useMemo(() => {
-    return computeTickerTotalsByAssetKey(tickers, assetClasses);
-  }, [tickers, assetClasses]);
+  const removeCustomEntry = useCallback(async (id: string) => {
+    const updated = customEntries.filter((e) => e.id !== id);
+    setCustomEntriesState(updated);
+    await AppStorage.setCustomEntries(updated);
+  }, [customEntries]);
 
   const value = useMemo(
     () => ({
@@ -655,34 +517,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
       budgetConfig,
       setBudgetConfig,
       actualHoldings,
-      setActualHoldings,
       investmentLog,
       addInvestmentLog,
       logDCAInvestment,
       reverseDCAInvestment,
       updateInvestmentLog,
       removeInvestmentLog,
-      syncTickerHoldings,
       tickerTotalsByAssetKey,
       spendingLog,
       addSpendingLog,
       totalHoldings,
       notificationSettings,
       setNotificationSettings,
-      unsyncedHoldingKeys,
-      addUnsyncedHoldingKeys,
-      removeUnsyncedHoldingKeys,
-      syncHoldingsForKeys,
-      reconciliationTargets,
-      setReconciliationTargets,
-      clearReconciliation,
       targetAllocationsEnabled,
       setTargetAllocationsEnabled,
-      reconciliationTolerance,
-      setReconciliationTolerance,
-      acknowledgedDiscrepancies,
-      acknowledgeDiscrepancy,
-      clearAcknowledgedDiscrepancy,
+      customEntries,
+      addCustomEntry,
+      updateCustomEntry,
+      removeCustomEntry,
     }),
     [
       loading, onboardingDone, setOnboardingDone, profile, setProfile,
@@ -690,16 +542,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       allocation, setAllocation, tickers, addTicker, removeTicker,
       updateTickerAllocations, dcaSchedules, addDCASchedule, updateDCASchedule,
       removeDCASchedule, spendingBudget, setSpendingBudget, budgetConfig,
-      setBudgetConfig, actualHoldings, setActualHoldings, investmentLog,
+      setBudgetConfig, actualHoldings, investmentLog,
       addInvestmentLog, logDCAInvestment, reverseDCAInvestment,
       updateInvestmentLog, removeInvestmentLog,
-      syncTickerHoldings, tickerTotalsByAssetKey, spendingLog, addSpendingLog,
+      tickerTotalsByAssetKey, spendingLog, addSpendingLog,
       totalHoldings, notificationSettings, setNotificationSettings,
-      unsyncedHoldingKeys, addUnsyncedHoldingKeys, removeUnsyncedHoldingKeys,
-      syncHoldingsForKeys, reconciliationTargets, setReconciliationTargets,
-      clearReconciliation, targetAllocationsEnabled, setTargetAllocationsEnabled,
-      reconciliationTolerance, setReconciliationTolerance,
-      acknowledgedDiscrepancies, acknowledgeDiscrepancy, clearAcknowledgedDiscrepancy,
+      targetAllocationsEnabled, setTargetAllocationsEnabled,
+      customEntries, addCustomEntry, updateCustomEntry, removeCustomEntry,
     ]
   );
 

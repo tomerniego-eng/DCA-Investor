@@ -1,0 +1,24 @@
+I need to refactor the architecture of this personal finance app to use a "Single Source of Truth" (Bottom-Up) state management model. We are completely removing the two-way discrepancy logic between Settings and Investments. 
+
+Please execute the following changes systematically:
+
+1. REFACTOR SETTINGS PAGE (Deletions & Cleanup):
+- DELETE the `Holdings` component and all associated input fields from the Settings page.
+- DELETE the `Balance Tolerance` option from the Settings page.
+- REMOVE all state logic, pop-ups, and UI components related to discrepancy warnings (e.g., "Balance Update Needed") between aggregate holdings and individual tickers.
+- KEEP the `Target Allocation` settings exactly where they are. 
+
+2. REFACTOR INVESTMENTS PAGE (The New Source of Truth):
+- Move ALL asset data entry to the Investments page. 
+- When a user clicks "Add Investment" (or similar), they must first select an Asset Class.
+- Branching logic based on Asset Class:
+   - IF Ticker-Valid (e.g., Stocks, Crypto): Prompt the user with the ticker search component. The user inputs their specific positions (e.g., IVV.AX) and amounts.
+   - IF Single-Sum/Ticker-Invalid (e.g., HISA, Real Estate, Cash): Bypass the ticker search. Instead, provide a simple text input for a Custom Label (e.g., "ING Savings" or "Investment Property") and a numeric input for the value amount.
+
+3. STATE MANAGEMENT & CALCULATIONS:
+- The top-level aggregate holding amount for ANY asset class is now strictly read-only and mathematically derived from the Investments page.
+- For Ticker-Valid classes, the aggregate equals the `Sum(All Tickers in that class)`.
+- For Single-Sum classes, the aggregate equals the `Sum(All Custom Labeled entries in that class)`.
+- The app's Actual vs. Target (A vs T) allocation calculations must now solely reference these new bottom-up aggregated totals.
+
+Please implement these changes step-by-step, ensuring the unidirectional data flow is stable before moving to the next component. Do not add any new asset classes; just apply this logic to the existing ones.

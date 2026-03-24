@@ -15,10 +15,8 @@ const KEYS = {
   NOTIFICATION_SETTINGS: "steadyfolio_notification_settings",
   ASSET_CLASSES: "steadyfolio_asset_classes",
   BUDGET_CONFIG: "steadyfolio_budget_config",
-  UNSYNCED_HOLDING_KEYS: "steadyfolio_unsynced_holding_keys",
   TARGET_ALLOCATIONS_ENABLED: "steadyfolio_target_alloc_enabled",
-  RECONCILIATION_TOLERANCE: "steadyfolio_recon_tolerance",
-  ACKNOWLEDGED_DISCREPANCIES: "steadyfolio_acknowledged_discrepancies",
+  CUSTOM_ENTRIES: "steadyfolio_custom_entries",
 };
 
 // ─── Income Frequency ────────────────────────────────────────────────────────
@@ -256,6 +254,16 @@ export interface Ticker {
   exchange?: string;
 }
 
+// ─── Custom Entries (for non-ticker asset classes) ───────────────────────────
+
+export interface CustomEntry {
+  id: string;
+  assetKey: string;
+  label: string;
+  amount: number;
+  createdAt: string;
+}
+
 // ─── DCA Schedules ───────────────────────────────────────────────────────────
 
 export type DCAFrequency = "weekly" | "biweekly" | "monthly" | "quarterly";
@@ -407,14 +415,6 @@ export function formatReminderLabel(value: number, unit: ReminderUnit): string {
   return `${value} ${unit}`;
 }
 
-export const RECONCILIATION_TOLERANCE_OPTIONS = [
-  { label: "Exact (0)", value: 0 },
-  { label: "5", value: 5 },
-  { label: "10", value: 10 },
-  { label: "50", value: 50 },
-  { label: "Custom", value: -1 },
-];
-
 export const REBALANCE_THRESHOLD_OPTIONS = [
   { label: "3%", value: 3 },
   { label: "5%", value: 5 },
@@ -487,16 +487,11 @@ export const BROKERAGES_DATABASE: BrokerDef[] = [
   { name: "interactive investor", region: "United Kingdom" },
   { name: "Nutmeg", region: "United Kingdom" },
   { name: "Vanguard (UK)", region: "United Kingdom" },
-  { name: "IG (UK)", region: "United Kingdom" },
-  { name: "DEGIRO", region: "Europe" },
-  { name: "Saxo Bank", region: "Europe" },
-  { name: "XTB", region: "Europe" },
+  { name: "Degiro", region: "Europe" },
   { name: "Scalable Capital", region: "Europe" },
   { name: "Trade Republic", region: "Europe" },
-  { name: "BUX", region: "Europe" },
   { name: "Flatex", region: "Europe" },
   { name: "Swissquote", region: "Europe" },
-  { name: "Tiger Brokers", region: "Asia" },
   { name: "Futu (moomoo)", region: "Asia" },
   { name: "Rakuten Securities", region: "Asia" },
   { name: "SBI Securities", region: "Asia" },
@@ -557,35 +552,13 @@ export const SECURITY_TYPE_ASSET_CLASS_MAP: Record<SecurityType, string> = {
   other: "",
 };
 
-export const ASSET_CLASSES_WITHOUT_TICKERS = new Set([
-  "bankAccount", "hisa", "termDeposit", "moneyMarket", "fixedIncome",
-  "peerLending", "superannuation", "insurance", "collectibles",
-  "privateEquity", "ventureCapital", "alternatives", "infrastructure",
-  "managedFunds",
+// Asset class keys that support tickers (have a security type mapping)
+export const TICKER_VALID_ASSET_KEYS = new Set([
+  "stocks", "crypto", "bonds", "commodities", "realEstate",
 ]);
 
-export function computeHoldingsFromTickers(
-  tickerList: Ticker[],
-  currentHoldings: ActualHoldings,
-  classes: AssetClassDef[]
-): ActualHoldings {
-  const classKeys = classes.map((c) => c.key);
-  const assetKeyTotals: Record<string, number> = {};
-
-  tickerList.forEach((t) => {
-    const st = t.securityType || "other";
-    const assetKey = SECURITY_TYPE_ASSET_CLASS_MAP[st];
-    if (assetKey && classKeys.includes(assetKey)) {
-      assetKeyTotals[assetKey] = (assetKeyTotals[assetKey] || 0) + t.allocation;
-    }
-  });
-
-  const updated = { ...currentHoldings };
-  Object.entries(assetKeyTotals).forEach(([key, total]) => {
-    updated[key] = total;
-  });
-
-  return updated;
+export function isTickerValidAssetClass(key: string): boolean {
+  return TICKER_VALID_ASSET_KEYS.has(key);
 }
 
 export function getAssetKeyForTicker(ticker: Ticker): string {
@@ -754,7 +727,6 @@ export const AppStorage = {
   setSpendingBudget: (b: SpendingCategory[]) => setItem(KEYS.SPENDING_BUDGET, b),
 
   getActualHoldings: () => getItem<ActualHoldings>(KEYS.ACTUAL_HOLDINGS, DEFAULT_HOLDINGS),
-  setActualHoldings: (h: ActualHoldings) => setItem(KEYS.ACTUAL_HOLDINGS, h),
 
   getInvestmentLog: () => getItem<InvestmentLogEntry[]>(KEYS.INVESTMENT_LOG, []),
   setInvestmentLog: (l: InvestmentLogEntry[]) => setItem(KEYS.INVESTMENT_LOG, l),
@@ -778,25 +750,13 @@ export const AppStorage = {
     getItem<BudgetConfig>(KEYS.BUDGET_CONFIG, DEFAULT_BUDGET_CONFIG),
   setBudgetConfig: (c: BudgetConfig) => setItem(KEYS.BUDGET_CONFIG, c),
 
-  getUnsyncedHoldingKeys: () =>
-    getItem<string[]>(KEYS.UNSYNCED_HOLDING_KEYS, []),
-  setUnsyncedHoldingKeys: (keys: string[]) =>
-    setItem(KEYS.UNSYNCED_HOLDING_KEYS, keys),
-
   getTargetAllocationsEnabled: () =>
     getItem<boolean>(KEYS.TARGET_ALLOCATIONS_ENABLED, true),
   setTargetAllocationsEnabled: (v: boolean) =>
     setItem(KEYS.TARGET_ALLOCATIONS_ENABLED, v),
 
-  getReconciliationTolerance: () =>
-    getItem<number>(KEYS.RECONCILIATION_TOLERANCE, 0),
-  setReconciliationTolerance: (v: number) =>
-    setItem(KEYS.RECONCILIATION_TOLERANCE, v),
-
-  getAcknowledgedDiscrepancies: () =>
-    getItem<string[]>(KEYS.ACKNOWLEDGED_DISCREPANCIES, []),
-  setAcknowledgedDiscrepancies: (keys: string[]) =>
-    setItem(KEYS.ACKNOWLEDGED_DISCREPANCIES, keys),
+  getCustomEntries: () => getItem<CustomEntry[]>(KEYS.CUSTOM_ENTRIES, []),
+  setCustomEntries: (entries: CustomEntry[]) => setItem(KEYS.CUSTOM_ENTRIES, entries),
 
   clearAll: () => AsyncStorage.multiRemove(Object.values(KEYS)),
 };

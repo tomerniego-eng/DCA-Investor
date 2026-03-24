@@ -12,7 +12,6 @@ import {
   Keyboard,
   Switch,
 } from "react-native";
-import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
@@ -21,7 +20,6 @@ import { useApp } from "@/lib/AppContext";
 import { AllocationBar } from "@/components/AllocationBar";
 import {
   AssetAllocation,
-  ActualHoldings,
   CURRENCIES,
   IncomeFrequency,
   NotificationSettings,
@@ -43,11 +41,7 @@ import {
   CurrencyDef,
   formatReminderLabel,
   ReminderUnit,
-  SECURITY_TYPE_ASSET_CLASS_MAP,
-  SecurityType,
-  ASSET_CLASSES_WITHOUT_TICKERS,
   AppStorage,
-  RECONCILIATION_TOLERANCE_OPTIONS,
 } from "@/lib/storage";
 import { reloadAppAsync } from "expo";
 
@@ -61,7 +55,6 @@ export default function SettingsScreen() {
     allocation,
     setAllocation,
     actualHoldings,
-    setActualHoldings,
     totalHoldings,
     notificationSettings,
     setNotificationSettings,
@@ -72,41 +65,23 @@ export default function SettingsScreen() {
     removeAssetClass,
     budgetConfig,
     setBudgetConfig,
-    tickers,
-    updateTickerAllocations,
-    syncTickerHoldings,
-    addUnsyncedHoldingKeys,
-    setReconciliationTargets,
     targetAllocationsEnabled,
     setTargetAllocationsEnabled,
-    reconciliationTolerance,
-    setReconciliationTolerance,
-    acknowledgeDiscrepancy,
   } = useApp();
 
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [showEditAllocation, setShowEditAllocation] = useState(false);
-  const [showEditHoldings, setShowEditHoldings] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [addClassMode, setAddClassMode] = useState(false);
-  const [holdingsAddClassMode, setHoldingsAddClassMode] = useState(false);
   const [editNotifSettings, setEditNotifSettings] = useState<NotificationSettings>({ ...notificationSettings });
   const [showCustomRebalance, setShowCustomRebalance] = useState(false);
   const [customRebalanceValue, setCustomRebalanceValue] = useState("");
-  const [showToleranceChips, setShowToleranceChips] = useState(false);
-  const [showCustomTolerance, setShowCustomTolerance] = useState(false);
-  const [customToleranceValue, setCustomToleranceValue] = useState("");
-  const [holdingsMismatchInfo, setHoldingsMismatchInfo] = useState<{
-    parsed: ActualHoldings;
-    discrepancies: { label: string; assetKey: string; newVal: number; tickerSum: number }[];
-  } | null>(null);
 
   const [editIncome, setEditIncome] = useState(profile?.afterTaxIncome?.toString() || "");
   const [editBrokerages, setEditBrokerages] = useState<string[]>(profile?.brokerages || []);
   const [editCurrency, setEditCurrency] = useState(profile?.currency || "$");
   const [editFrequency, setEditFrequency] = useState<IncomeFrequency>(profile?.incomeFrequency || "monthly");
   const [editAlloc, setEditAlloc] = useState<AssetAllocation>({ ...allocation });
-  const [editHoldingsStr, setEditHoldingsStr] = useState<Record<string, string>>({});
 
   const [brokerSearch, setBrokerSearch] = useState("");
   const [brokerRegion, setBrokerRegion] = useState("All");
@@ -162,51 +137,6 @@ export default function SettingsScreen() {
     setShowEditAllocation(false);
   };
 
-  const saveHoldings = async () => {
-    Keyboard.dismiss();
-    try {
-      const parsed: ActualHoldings = {} as ActualHoldings;
-      assetClasses.forEach((c) => {
-        parsed[c.key] = parseFloat(editHoldingsStr[c.key]) || 0;
-      });
-
-      const reverseMap: Record<string, SecurityType[]> = {};
-      for (const [secType, assetKey] of Object.entries(SECURITY_TYPE_ASSET_CLASS_MAP)) {
-        if (!reverseMap[assetKey]) reverseMap[assetKey] = [];
-        reverseMap[assetKey].push(secType as SecurityType);
-      }
-
-      const discrepancies: { label: string; assetKey: string; newVal: number; tickerSum: number }[] = [];
-
-      for (const cls of assetClasses) {
-        const assetKey = cls.key;
-        const newVal = parsed[assetKey] || 0;
-
-        if (ASSET_CLASSES_WITHOUT_TICKERS.has(assetKey)) continue;
-
-        const secTypes = reverseMap[assetKey] || [];
-        const matchingTickers = tickers.filter((t) => secTypes.includes(t.securityType || "other"));
-
-        const tickerSum = matchingTickers.reduce((s, t) => s + t.allocation, 0);
-        const effectiveTolerance = reconciliationTolerance === 0 ? 0.02 : reconciliationTolerance;
-        if (Math.abs(newVal - tickerSum) < effectiveTolerance) continue;
-
-        discrepancies.push({ label: cls.label, assetKey, newVal, tickerSum });
-      }
-
-      if (discrepancies.length > 0) {
-        setHoldingsMismatchInfo({ parsed, discrepancies });
-        return;
-      }
-
-      await setActualHoldings(parsed);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      setShowEditHoldings(false);
-    } catch (e) {
-      console.error("saveHoldings error:", e);
-      Alert.alert("Error", "Failed to save holdings. Please try again.");
-    }
-  };
 
   const actualPercentages = totalHoldings > 0
     ? Object.fromEntries(
@@ -222,15 +152,6 @@ export default function SettingsScreen() {
     setEditAlloc((prev) => ({ ...prev, [def.key]: 0 }));
     setAssetClassSearch("");
     setAddClassMode(false);
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-  };
-
-  const handleAddAssetClassFromHoldings = async (def: AssetClassDef) => {
-    await addAssetClass(def);
-    setEditAlloc((prev) => ({ ...prev, [def.key]: 0 }));
-    setEditHoldingsStr((prev) => ({ ...prev, [def.key]: "" }));
-    setAssetClassSearch("");
-    setHoldingsAddClassMode(false);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
 
@@ -318,31 +239,6 @@ export default function SettingsScreen() {
         <Pressable
           style={styles.card}
           onPress={() => {
-            const strMap: Record<string, string> = {};
-            assetClasses.forEach((c) => {
-              strMap[c.key] = actualHoldings[c.key] > 0 ? actualHoldings[c.key].toString() : "";
-            });
-            setEditHoldingsStr(strMap);
-            setShowEditHoldings(true);
-          }}
-        >
-          <View style={styles.cardRow}>
-            <View style={styles.cardIcon}>
-              <Ionicons name="wallet" size={18} color="#9B59B6" />
-            </View>
-            <View style={styles.cardInfo}>
-              <Text style={styles.cardLabel}>Holdings</Text>
-              <Text style={styles.cardDesc}>
-                Total: {curr}{totalHoldings.toLocaleString()}
-              </Text>
-            </View>
-            <Feather name="chevron-right" size={18} color={Colors.light.gray300} />
-          </View>
-        </Pressable>
-
-        <Pressable
-          style={styles.card}
-          onPress={() => {
             setEditNotifSettings({ ...notificationSettings });
             setShowNotifications(true);
           }}
@@ -388,83 +284,6 @@ export default function SettingsScreen() {
             />
           </View>
         </View>
-
-        <Pressable
-          style={styles.card}
-          onPress={() => setShowToleranceChips(!showToleranceChips)}
-        >
-          <View style={styles.cardRow}>
-            <View style={styles.cardIcon}>
-              <Ionicons name="git-compare-outline" size={18} color="#3498DB" />
-            </View>
-            <View style={styles.cardInfo}>
-              <Text style={styles.cardLabel}>Balance Tolerance</Text>
-              <Text style={styles.cardDesc}>
-                {reconciliationTolerance === 0
-                  ? "Exact match"
-                  : `${curr}${reconciliationTolerance.toLocaleString()}`}
-              </Text>
-            </View>
-            <Feather name={showToleranceChips ? "chevron-down" : "chevron-right"} size={18} color={Colors.light.gray300} />
-          </View>
-        </Pressable>
-
-        {showToleranceChips && (
-          <View style={styles.card}>
-            <View style={styles.notifChipsRow}>
-              {RECONCILIATION_TOLERANCE_OPTIONS.map((opt) => {
-                const isCustomOption = opt.value === -1;
-                const isActive = isCustomOption
-                  ? showCustomTolerance || (reconciliationTolerance > 0 && !RECONCILIATION_TOLERANCE_OPTIONS.some(o => o.value === reconciliationTolerance && o.value !== -1))
-                  : reconciliationTolerance === opt.value;
-                return (
-                  <Pressable
-                    key={opt.label}
-                    style={[styles.notifChip, isActive && styles.notifChipActive]}
-                    onPress={() => {
-                      if (isCustomOption) {
-                        setShowCustomTolerance(true);
-                        setCustomToleranceValue(reconciliationTolerance > 0 ? reconciliationTolerance.toString() : "");
-                      } else {
-                        setReconciliationTolerance(opt.value);
-                        setShowCustomTolerance(false);
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                      }
-                    }}
-                  >
-                    <Text style={[styles.notifChipText, isActive && styles.notifChipTextActive]}>
-                      {isCustomOption && !showCustomTolerance && reconciliationTolerance > 0 && !RECONCILIATION_TOLERANCE_OPTIONS.some(o => o.value === reconciliationTolerance && o.value !== -1)
-                        ? `${curr}${reconciliationTolerance}`
-                        : opt.label === "Exact (0)" ? opt.label : isCustomOption ? "Custom" : `${curr}${opt.value}`}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            {showCustomTolerance && (
-              <View style={styles.customInputRow}>
-                <Text style={styles.amountPrefix}>{curr}</Text>
-                <TextInput
-                  style={styles.customInput}
-                  value={customToleranceValue}
-                  onChangeText={setCustomToleranceValue}
-                  placeholder="0"
-                  placeholderTextColor={Colors.light.gray300}
-                  keyboardType="numeric"
-                />
-                <Pressable onPress={() => {
-                  const v = parseFloat(customToleranceValue) || 0;
-                  setReconciliationTolerance(v);
-                  setShowCustomTolerance(false);
-                  Keyboard.dismiss();
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                }}>
-                  <Ionicons name="checkmark-circle" size={24} color={Colors.light.tint} />
-                </Pressable>
-              </View>
-            )}
-          </View>
-        )}
 
         {totalHoldings > 0 && actualPercentages && !targetAllocationsEnabled && (
           <View style={styles.holdingsCard}>
@@ -885,218 +704,6 @@ export default function SettingsScreen() {
                 </ScrollView>
               </>
             )}
-          </View>
-        </View>
-      </Modal>
-
-      <Modal visible={showEditHoldings && !holdingsMismatchInfo} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
-            <View style={styles.modalHeader}>
-              {holdingsAddClassMode ? (
-                <>
-                  <View style={styles.modalHeaderLeft}>
-                    <Pressable onPress={() => { setHoldingsAddClassMode(false); setAssetClassSearch(""); }}>
-                      <Ionicons name="arrow-back" size={24} color={Colors.light.text} />
-                    </Pressable>
-                    <Text style={styles.modalTitle}>Add Asset Class</Text>
-                  </View>
-                  <View />
-                </>
-              ) : (
-                <>
-                  <Text style={styles.modalTitle}>Holdings</Text>
-                  <Pressable onPress={() => { setShowEditHoldings(false); setHoldingsAddClassMode(false); }}>
-                    <Feather name="x" size={24} color={Colors.light.text} />
-                  </Pressable>
-                </>
-              )}
-            </View>
-            {!holdingsAddClassMode ? (
-              <>
-                <View style={styles.allocHeaderRow}>
-                  <Text style={styles.holdingsDesc}>
-                    Enter the current value of your holdings in each asset class.
-                  </Text>
-                  <Pressable
-                    style={styles.addAssetBtn}
-                    onPress={() => {
-                      setAssetClassSearch("");
-                      setHoldingsAddClassMode(true);
-                    }}
-                  >
-                    <Feather name="plus" size={16} color={Colors.light.tint} />
-                    <Text style={styles.addAssetBtnText}>Add Class</Text>
-                  </Pressable>
-                </View>
-                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{ paddingBottom: 20 }}>
-                  {assetClasses.map((c) => {
-                    const key = c.key;
-                    return (
-                      <View key={key}>
-                        <View style={styles.holdingRow}>
-                          <View style={styles.holdingLabel}>
-                            <View style={[styles.allocDot, { backgroundColor: assetColors[key] }]} />
-                            <Text style={styles.allocLabelText}>{assetLabels[key]}</Text>
-                          </View>
-                          <View style={styles.holdingInputWrap}>
-                            <Text style={styles.holdingCurr}>{curr}</Text>
-                            <TextInput
-                              style={styles.holdingInput}
-                              value={editHoldingsStr[key] ?? ""}
-                              onChangeText={(v) => {
-                                const cleaned = v.replace(/[^0-9.]/g, "");
-                                const parts = cleaned.split(".");
-                                const sanitized = parts.length > 2
-                                  ? parts[0] + "." + parts.slice(1).join("")
-                                  : cleaned;
-                                setEditHoldingsStr((prev) => ({ ...prev, [key]: sanitized }));
-                              }}
-                              keyboardType="decimal-pad"
-                              placeholder="0.00"
-                              placeholderTextColor={Colors.light.gray300}
-                              selectTextOnFocus
-                            />
-                          </View>
-                        </View>
-                      </View>
-                    );
-                  })}
-                  <Pressable style={styles.saveBtn} onPress={saveHoldings}>
-                    <Text style={styles.saveBtnText}>Save Holdings</Text>
-                  </Pressable>
-                </ScrollView>
-              </>
-            ) : (
-              <>
-                <View style={styles.brokerSearchRow}>
-                  <Feather name="search" size={16} color={Colors.light.gray300} />
-                  <TextInput
-                    style={styles.brokerSearchInput}
-                    value={assetClassSearch}
-                    onChangeText={setAssetClassSearch}
-                    placeholder="Search asset classes..."
-                    placeholderTextColor={Colors.light.gray300}
-                    autoFocus
-                  />
-                  {assetClassSearch.length > 0 && (
-                    <Pressable onPress={() => setAssetClassSearch("")}>
-                      <Feather name="x" size={16} color={Colors.light.gray300} />
-                    </Pressable>
-                  )}
-                </View>
-                <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-                  {filteredAssetClasses.map((ac) => (
-                    <Pressable
-                      key={ac.key}
-                      style={styles.assetClassOption}
-                      onPress={() => handleAddAssetClassFromHoldings(ac)}
-                    >
-                      <View style={styles.assetClassInfo}>
-                        <View style={[styles.allocDot, { backgroundColor: ac.color }]} />
-                        <View>
-                          <Text style={styles.assetClassName}>{ac.label}</Text>
-                          {ac.description && (
-                            <Text style={styles.assetClassDesc}>{ac.description}</Text>
-                          )}
-                        </View>
-                      </View>
-                      <Feather name="plus-circle" size={20} color={Colors.light.tint} />
-                    </Pressable>
-                  ))}
-                  {filteredAssetClasses.length === 0 && (
-                    <View style={styles.noResultsHint}>
-                      <Text style={styles.noResultsText}>No matching asset classes</Text>
-                    </View>
-                  )}
-                </ScrollView>
-              </>
-            )}
-          </View>
-        </View>
-      </Modal>
-
-      <Modal visible={!!holdingsMismatchInfo} animationType="slide" transparent>
-        <View style={styles.bottomSheetBackdrop}>
-          <Pressable style={styles.bottomSheetBackdropTouch} onPress={() => setHoldingsMismatchInfo(null)} />
-          <View style={[styles.bottomSheetContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
-            <View style={styles.bottomSheetHandle} />
-            <ScrollView showsVerticalScrollIndicator={false} bounces={false} style={{ maxHeight: "100%" }}>
-              <View style={styles.mismatchIconCircle}>
-                <Feather name="alert-triangle" size={28} color={Colors.light.accent} />
-              </View>
-              <Text style={styles.mismatchTitle}>Balance Update Needed</Text>
-              <Text style={styles.mismatchBody}>
-                Your total holdings have been updated. Let's allocate this change to your specific investments.
-              </Text>
-
-              {holdingsMismatchInfo?.discrepancies.map((d, i) => (
-                <View key={d.assetKey} style={[styles.mismatchCard, i > 0 && { marginTop: 8 }]}>
-                  <View style={styles.mismatchCardHeader}>
-                    <View style={[styles.allocDot, { backgroundColor: assetColors[d.assetKey] }]} />
-                    <Text style={styles.mismatchCardTitle}>{d.label}</Text>
-                  </View>
-                  <View style={styles.mismatchCardRow}>
-                    <View style={styles.mismatchCardCol}>
-                      <Text style={styles.mismatchCardLabel}>Settings</Text>
-                      <Text style={styles.mismatchCardVal}>{curr}{d.newVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
-                    </View>
-                    <View style={styles.mismatchCardDivider} />
-                    <View style={styles.mismatchCardCol}>
-                      <Text style={styles.mismatchCardLabel}>Tickers</Text>
-                      <Text style={[styles.mismatchCardVal, { color: Colors.light.tint }]}>
-                        {curr}{d.tickerSum.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-              ))}
-
-              <Text style={styles.mismatchWarning}>
-                Note: If you proceed without reconciling, your Dashboard Net Worth and charts will be calculated using your top-level Holdings Settings, not your Investments page aggregates.
-              </Text>
-
-              <Pressable
-                style={styles.mismatchKeepBtn}
-                onPress={async () => {
-                  if (!holdingsMismatchInfo) return;
-                  await setActualHoldings(holdingsMismatchInfo.parsed);
-                  await addUnsyncedHoldingKeys(
-                    holdingsMismatchInfo.discrepancies.map((d) => d.assetKey)
-                  );
-                  await acknowledgeDiscrepancy(
-                    holdingsMismatchInfo.discrepancies.map((d) => d.assetKey)
-                  );
-                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                  setHoldingsMismatchInfo(null);
-                  setShowEditHoldings(false);
-                }}
-              >
-                <Text style={styles.mismatchKeepBtnText}>Proceed without aligning</Text>
-              </Pressable>
-
-              <Pressable
-                style={styles.mismatchFixBtn}
-                onPress={async () => {
-                  if (!holdingsMismatchInfo) return;
-                  await setActualHoldings(holdingsMismatchInfo.parsed);
-                  setReconciliationTargets(
-                    holdingsMismatchInfo.discrepancies.map((d) => ({
-                      assetKey: d.assetKey,
-                      label: d.label,
-                      targetTotal: d.newVal,
-                    }))
-                  );
-                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                  setHoldingsMismatchInfo(null);
-                  setShowEditHoldings(false);
-                  router.navigate("/(tabs)/invest");
-                }}
-              >
-                <Feather name="arrow-right" size={16} color={Colors.light.white} />
-                <Text style={styles.mismatchFixBtnText}>Allocate Balances</Text>
-              </Pressable>
-            </ScrollView>
           </View>
         </View>
       </Modal>

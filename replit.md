@@ -4,6 +4,11 @@
 Folio is a mobile app for defensive investors to manage dollar-cost averaging (DCA) investment strategies, track target capital allocations across asset classes, and maintain spending budgets. Built with Expo/React Native.
 
 ## Recent Changes
+- 2026-03-24: Single Source of Truth (Bottom-Up) architecture refactor complete: actualHoldings is now a derived useMemo from tickers (ticker-valid classes) and CustomEntry objects (non-ticker classes); eliminated all manual holdings entry, discrepancy tracking, and reconciliation systems
+- 2026-03-24: Added CustomEntry interface and CRUD (addCustomEntry/updateCustomEntry/removeCustomEntry) for non-ticker asset classes (bankAccount, hisa, custom classes)
+- 2026-03-24: Added TICKER_VALID_ASSET_KEYS Set (stocks, crypto, bonds, commodities, realEstate) to drive computed holdings routing
+- 2026-03-24: Investments page redesigned: Portfolio section organized by asset class with colored dots; ticker-valid classes show editable ticker rows; non-ticker classes show custom entry rows; removed all reconciliation banners
+- 2026-03-24: Settings page cleaned up: removed Holdings card, Balance Tolerance card, holdingsEditModal, holdingsMismatchInfo modal, and all reconciliation-related state/functions
 - 2026-02-19: Editable DCA logging: confirmation modal with variance display (+$X over / -$X under target); actual amount scales ticker allocations proportionally
 - 2026-02-19: DCA schedule allocation validation: disabled Save when ticker amounts exceed total, inline error message
 - 2026-02-19: DCA schedule auto-percentage display: shows calculated % next to fixed amounts (e.g., "$600 → 60.0%")
