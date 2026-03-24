@@ -164,10 +164,10 @@ export default function InvestScreen() {
   }, [tickerSearch, selectedExchange, addTickerAssetKey, tickers]);
 
   const schedBrowseTickers = useMemo(() => {
-    if (!schedTickerSearch.trim()) return tickers;
-    const results = searchTickers(schedTickerSearch, "ALL", 30);
+    const query = schedTickerSearch.trim();
+    const results = searchTickers(query || "a", "ALL", query ? 40 : 30);
     return results.map((r) => {
-      const existing = tickers.find((t) => t.symbol === r.symbol);
+      const existing = tickers.find((t) => t.symbol.toUpperCase() === r.symbol.toUpperCase());
       return existing || {
         id: r.symbol + "_" + r.exchange,
         symbol: r.symbol,
@@ -177,6 +177,11 @@ export default function InvestScreen() {
       };
     });
   }, [schedTickerSearch, tickers]);
+
+  const cycleTickerSuggestions = useMemo(() => {
+    if (!cycleStepTicker.trim()) return [];
+    return searchTickers(cycleStepTicker, "ALL", 6);
+  }, [cycleStepTicker]);
 
   const schedTickerAllocTotal = useMemo(() => {
     const total = parseFloat(schedAmount) || 0;
@@ -1106,13 +1111,39 @@ export default function InvestScreen() {
                     </View>
                   ))}
                   <View style={styles.addCycleStepRow}>
-                    <TextInput
-                      style={styles.cycleStepTickerInput}
-                      value={cycleStepTicker}
-                      onChangeText={(v) => setCycleStepTicker(v.toUpperCase())}
-                      placeholder="Ticker"
-                      placeholderTextColor={Colors.light.gray300}
-                    />
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.cycleTickerSearchWrap}>
+                        <Feather name="search" size={13} color={Colors.light.gray300} />
+                        <TextInput
+                          style={styles.cycleStepTickerInput}
+                          value={cycleStepTicker}
+                          onChangeText={(v) => setCycleStepTicker(v.toUpperCase())}
+                          placeholder="Search ticker..."
+                          placeholderTextColor={Colors.light.gray300}
+                          autoCorrect={false}
+                          autoCapitalize="characters"
+                        />
+                        {cycleStepTicker.length > 0 && (
+                          <Pressable onPress={() => setCycleStepTicker("")}>
+                            <Ionicons name="close-circle" size={14} color={Colors.light.gray300} />
+                          </Pressable>
+                        )}
+                      </View>
+                      {cycleTickerSuggestions.length > 0 && (
+                        <View style={styles.cycleTickerDropdown}>
+                          {cycleTickerSuggestions.map((s) => (
+                            <Pressable
+                              key={s.symbol + s.exchange}
+                              style={styles.cycleTickerSuggestion}
+                              onPress={() => setCycleStepTicker(s.symbol)}
+                            >
+                              <Text style={styles.cycleTickerSuggSymbol}>{s.symbol}</Text>
+                              <Text style={styles.cycleTickerSuggName} numberOfLines={1}>{s.name}</Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      )}
+                    </View>
                     <View style={styles.cycleStepAmountWrap}>
                       <Text style={styles.amountCurr}>{curr}</Text>
                       <TextInput
@@ -2168,19 +2199,59 @@ const styles = StyleSheet.create({
   },
   addCycleStepRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: 8,
     marginTop: 8,
+  },
+  cycleTickerSearchWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    height: 44,
+    borderRadius: 10,
+    backgroundColor: Colors.light.inputBg,
+    paddingHorizontal: 10,
+    gap: 6,
   },
   cycleStepTickerInput: {
     flex: 1,
     height: 44,
-    borderRadius: 10,
-    backgroundColor: Colors.light.inputBg,
-    paddingHorizontal: 12,
     fontSize: 14,
     fontFamily: "DMSans_600SemiBold",
     color: Colors.light.text,
+  },
+  cycleTickerDropdown: {
+    marginTop: 2,
+    backgroundColor: Colors.light.white,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  cycleTickerSuggestion: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: Colors.light.border,
+  },
+  cycleTickerSuggSymbol: {
+    fontSize: 13,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+    width: 56,
+  },
+  cycleTickerSuggName: {
+    flex: 1,
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
   },
   cycleStepAmountWrap: {
     flexDirection: "row",
