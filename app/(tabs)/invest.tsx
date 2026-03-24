@@ -99,6 +99,7 @@ export default function InvestScreen() {
   const [schedCycleSteps, setSchedCycleSteps] = useState<CycleStep[]>([]);
   const [schedUseCycle, setSchedUseCycle] = useState(false);
   const [cycleStepTicker, setCycleStepTicker] = useState("");
+  const [cycleDropdownOpen, setCycleDropdownOpen] = useState(false);
   const [cycleStepAmount, setCycleStepAmount] = useState("");
 
   // ─── Log confirm state ────────────────────────────────────────────────────
@@ -1043,7 +1044,7 @@ export default function InvestScreen() {
                       ))}
                     </View>
                   )}
-                  <View style={styles.schedTickerList}>
+                  <ScrollView style={styles.schedTickerList} contentContainerStyle={styles.schedTickerListContent} nestedScrollEnabled showsVerticalScrollIndicator={false}>
                     {schedBrowseTickers.map((t) => {
                       const alloc = schedTickerAllocs.find((a) => a.tickerId === t.id || a.symbol.toUpperCase() === t.symbol.toUpperCase());
                       const isChecked = !!alloc;
@@ -1082,7 +1083,7 @@ export default function InvestScreen() {
                         </View>
                       );
                     })}
-                  </View>
+                  </ScrollView>
 
                   {schedTickerAllocTotal.exceeds && (
                     <Text style={styles.schedAllocError}>
@@ -1117,25 +1118,28 @@ export default function InvestScreen() {
                         <TextInput
                           style={styles.cycleStepTickerInput}
                           value={cycleStepTicker}
-                          onChangeText={(v) => setCycleStepTicker(v.toUpperCase())}
+                          onChangeText={(v) => {
+                            setCycleStepTicker(v.toUpperCase());
+                            setCycleDropdownOpen(true);
+                          }}
                           placeholder="Search ticker..."
                           placeholderTextColor={Colors.light.gray300}
                           autoCorrect={false}
                           autoCapitalize="characters"
                         />
                         {cycleStepTicker.length > 0 && (
-                          <Pressable onPress={() => setCycleStepTicker("")}>
+                          <Pressable onPress={() => { setCycleStepTicker(""); setCycleDropdownOpen(false); }}>
                             <Ionicons name="close-circle" size={14} color={Colors.light.gray300} />
                           </Pressable>
                         )}
                       </View>
-                      {cycleTickerSuggestions.length > 0 && (
+                      {cycleDropdownOpen && cycleTickerSuggestions.length > 0 && (
                         <View style={styles.cycleTickerDropdown}>
                           {cycleTickerSuggestions.map((s) => (
                             <Pressable
                               key={s.symbol + s.exchange}
                               style={styles.cycleTickerSuggestion}
-                              onPress={() => setCycleStepTicker(s.symbol)}
+                              onPress={() => { setCycleStepTicker(s.symbol); setCycleDropdownOpen(false); }}
                             >
                               <Text style={styles.cycleTickerSuggSymbol}>{s.symbol}</Text>
                               <Text style={styles.cycleTickerSuggName} numberOfLines={1}>{s.name}</Text>
@@ -1941,8 +1945,11 @@ const styles = StyleSheet.create({
     color: Colors.light.tintDark,
   },
   schedTickerList: {
+    maxHeight: 220,
+  },
+  schedTickerListContent: {
     gap: 8,
-    maxHeight: 240,
+    paddingBottom: 4,
   },
   schedTickerItem: {
     flexDirection: "row",
