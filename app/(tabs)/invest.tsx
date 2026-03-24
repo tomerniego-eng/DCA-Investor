@@ -384,14 +384,10 @@ export default function InvestScreen() {
                     style={styles.addPositionBtn}
                     onPress={() => {
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                      if (isTickerValid) {
-                        setAddTickerAssetKey(ac.key);
-                        setTickerSearch("");
-                        setSelectedExchange("ALL");
-                        setShowAddTicker(true);
-                      } else {
-                        openAddCustomEntry(ac.key);
-                      }
+                      setAddTickerAssetKey(ac.key);
+                      setTickerSearch("");
+                      setSelectedExchange("ALL");
+                      setShowAddTicker(true);
                     }}
                   >
                     <Ionicons name="add" size={16} color={Colors.light.tint} />
@@ -698,10 +694,10 @@ export default function InvestScreen() {
                 <Feather name="x" size={24} color={Colors.light.text} />
               </Pressable>
             </View>
-            {addTickerAssetKey && (
+            {addTickerAssetKey && TICKER_VALID_ASSET_KEYS.has(addTickerAssetKey) && (
               <View style={styles.contextBadge}>
                 <Text style={styles.contextBadgeText}>
-                  Showing {getAssetClassTickerCount(addTickerAssetKey)} tickers for {assetLabels[addTickerAssetKey]}
+                  {getAssetClassTickerCount(addTickerAssetKey)} tickers for {assetLabels[addTickerAssetKey]} · or add a custom asset below
                 </Text>
               </View>
             )}
@@ -713,6 +709,18 @@ export default function InvestScreen() {
               placeholderTextColor={Colors.light.gray300}
               autoFocus
             />
+            <Pressable
+              style={styles.customAssetBtn}
+              onPress={() => {
+                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                setShowAddTicker(false);
+                setTickerSearch("");
+                if (addTickerAssetKey) openAddCustomEntry(addTickerAssetKey);
+              }}
+            >
+              <Ionicons name="add-circle" size={18} color={Colors.light.tint} />
+              <Text style={styles.customAssetBtnText}>Add Custom Asset (No Ticker)</Text>
+            </Pressable>
             <ScrollView style={styles.tickerList} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               {filteredTickers.map((t) => (
                 <Pressable
@@ -753,6 +761,13 @@ export default function InvestScreen() {
                   <Ionicons name="add-circle-outline" size={18} color={Colors.light.tint} />
                   <Text style={styles.customTickerBtnText}>+ Add Custom Ticker "{tickerSearch.toUpperCase()}"</Text>
                 </Pressable>
+              )}
+              {tickerSearch.length === 0 && filteredTickers.length === 0 && addTickerAssetKey && !TICKER_VALID_ASSET_KEYS.has(addTickerAssetKey) && (
+                <View style={styles.noResults}>
+                  <Feather name="file-text" size={36} color={Colors.light.gray300} />
+                  <Text style={styles.noResultsTitle}>No listed tickers for this class</Text>
+                  <Text style={styles.noResultsDesc}>Use "Add Custom Asset" above to add a named position with an amount.</Text>
+                </View>
               )}
               {tickerSearch.length === 0 && filteredTickers.length > 0 && (
                 <Text style={styles.browseHint}>
@@ -1125,9 +1140,14 @@ export default function InvestScreen() {
       </Modal>
 
       {/* ── Log DCA Confirm Modal ─────────────────────────────────────────── */}
-      <Modal visible={!!logConfirmModal} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
+      <Modal visible={!!logConfirmModal} animationType="fade" transparent>
+        <KeyboardAvoidingView
+          style={styles.logModalOverlay}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          keyboardVerticalOffset={0}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => { setLogConfirmModal(null); setLogActualAmount(""); }} />
+          <View style={styles.logModalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Log Investment</Text>
               <Pressable onPress={() => { setLogConfirmModal(null); setLogActualAmount(""); }}>
@@ -1176,7 +1196,7 @@ export default function InvestScreen() {
               </>
             )}
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -1493,6 +1513,43 @@ const styles = StyleSheet.create({
   logActions: {
     flexDirection: "row",
     gap: 8,
+  },
+  customAssetBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: Colors.light.emeraldMuted,
+    borderRadius: 10,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    marginBottom: 10,
+    borderWidth: 1.5,
+    borderColor: Colors.light.tint,
+  },
+  customAssetBtnText: {
+    fontFamily: "DMSans_600SemiBold",
+    fontSize: 14,
+    color: Colors.light.tintDark,
+    flex: 1,
+  },
+  // Center-aligned Log DCA modal
+  logModalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    justifyContent: "center",
+    alignItems: "center",
+    paddingHorizontal: 20,
+  },
+  logModalCard: {
+    backgroundColor: Colors.light.white,
+    borderRadius: 20,
+    padding: 24,
+    width: "100%",
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.18,
+    shadowRadius: 16,
+    elevation: 10,
   },
   // Modals
   modalOverlay: {

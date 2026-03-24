@@ -4,6 +4,8 @@
 Folio is a mobile app for defensive investors to manage dollar-cost averaging (DCA) investment strategies, track target capital allocations across asset classes, and maintain spending budgets. Built with Expo/React Native.
 
 ## Recent Changes
+- 2026-03-24: Hybrid Asset Class Entry: all asset classes now open the unified search modal; "Add Custom Asset (No Ticker)" button prominently shown below search bar for every class; non-ticker classes show contextual empty state; all classes support both tickers AND custom entries
+- 2026-03-24: Log DCA keyboard fix: modal converted from bottom-sheet to center-aligned popup with KeyboardAvoidingView; tap-outside-to-dismiss; input and Confirm button always above keyboard
 - 2026-03-24: DCA Cycle Engine: DCASchedule supports cycleSteps[] array with currentCycleIndex; logging advances index (loops back at end); dashboard shows current cycle step + progress dots
 - 2026-03-24: State Separation (Gamification): DCA_Ledger (contribution log) and DCA_Streak (completedCount, currentStreak, longestStreak) tracked separately from Market_Value (ticker.allocation); logging DCA updates both; manual edits only update market value
 - 2026-03-24: DCA schedule creation supports Standard mode (fixed/% ticker allocations) and Cycle mode (sequence of ticker+amount steps)

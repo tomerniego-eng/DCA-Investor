@@ -1,0 +1,20 @@
+I need to fix two specific UX/UI bugs regarding asset class entry and mobile keyboard behavior. Please execute these fixes systematically:
+
+### FIX 1: Hybrid Asset Class Entry (Tickers vs. Custom Labels)
+Currently, non-ticker asset classes are only showing tickers. We need a "best of both worlds" approach so the user can either search a ticker OR enter a custom asset (like a specific property).
+1. Update the "Add Investment" UI flow.
+2. For EVERY asset class, present the search bar first.
+3. Immediately below the search bar (before any search results populate), add a highly visible, permanent button: "➕ Add Custom Asset Name (No Ticker)".
+4. If the user clicks this button, bypass the ticker search entirely. Present them with two simple input fields: 
+   - `Asset Name` (Text input, e.g., "Investment Property" or "ING HISA")
+   - `Amount` (Numeric input)
+5. Save this custom asset to the Investments page under its respective Asset Class, ensuring it adds to the total aggregate `Market_Value` for that class.
+
+### FIX 2: The Log DCA Mobile Keyboard Bug
+The mobile keyboard is still obscuring the input box specifically on the "Log DCA" modal/bottom-sheet. The previous CSS fixes did not resolve this component.
+1. Target the `Log DCA` input modal. 
+2. Shift the UI strategy: Change this specific modal from a "bottom-sheet" style to a "center-aligned pop-up" (centered vertically and horizontally on the screen). 
+3. Implement a dynamic padding fix using JavaScript: Add an `onFocus` event to the `Amount` input field that temporarily adds `padding-bottom: 50vh;` to the main scrollable container. Remove this padding `onBlur`. 
+4. Alternatively, implement the `window.visualViewport` API to dynamically resize the modal's container height when the keyboard opens, ensuring the input field and the "Confirm" button are always pushed into the visible viewport.
+
+Please ensure the text inputs are easily accessible on mobile devices without the keyboard blocking the submit buttons.
