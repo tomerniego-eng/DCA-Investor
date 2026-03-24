@@ -238,11 +238,6 @@ export default function InvestScreen() {
         cycleSteps: schedCycleSteps,
         tickerAllocations: undefined as DCATickerAllocation[] | undefined,
       };
-      for (const step of schedCycleSteps) {
-        if (!tickers.find((t) => t.symbol.toUpperCase() === step.ticker.toUpperCase())) {
-          await addTicker(step.ticker.toUpperCase(), step.ticker, undefined);
-        }
-      }
       if (editingScheduleId) {
         await updateDCASchedule(editingScheduleId, baseData);
       } else {
@@ -256,11 +251,6 @@ export default function InvestScreen() {
       const amount = parseFloat(schedAmount);
       if (!amount || amount <= 0) return;
       if (schedTickerAllocTotal.exceeds) return;
-      for (const ta of schedTickerAllocs) {
-        if (!tickers.find((t) => t.symbol.toUpperCase() === ta.symbol.toUpperCase())) {
-          await addTicker(ta.symbol.toUpperCase(), ta.symbol, undefined);
-        }
-      }
       if (editingScheduleId) {
         await updateDCASchedule(editingScheduleId, {
           amount, frequency: schedFreq, dayOfWeek: schedDayOfWeek, dayOfMonth: schedDay,
@@ -924,7 +914,7 @@ export default function InvestScreen() {
 
       {/* ── Add / Edit DCA Schedule Modal ────────────────────────────────── */}
       <Modal visible={showAddSchedule} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === "ios" ? "padding" : undefined}>
           <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>{editingScheduleId ? "Edit Schedule" : "New DCA Schedule"}</Text>
@@ -1196,7 +1186,7 @@ export default function InvestScreen() {
               </Pressable>
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ── Log DCA Confirm Modal ─────────────────────────────────────────── */}
