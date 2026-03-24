@@ -19,6 +19,7 @@ import {
   AssetAllocation,
   DCAFrequency,
   DCATickerAllocation,
+  CycleStep,
 } from "@/lib/storage";
 
 const FREQ_LABELS: Record<DCAFrequency, string> = {
@@ -84,6 +85,7 @@ export default function DashboardScreen() {
     assetColors,
     budgetConfig,
     targetAllocationsEnabled,
+    dcaStreak,
   } = useApp();
 
   const ringSegments = useMemo(() => {
@@ -190,8 +192,8 @@ export default function DashboardScreen() {
             </Text>
           </View>
           <View style={styles.statCard}>
-            <Text style={styles.statLabel}>Completed</Text>
-            <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{completedThisMonth}</Text>
+            <Text style={styles.statLabel}>Streak</Text>
+            <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{dcaStreak.currentStreak}</Text>
           </View>
         </View>
 
@@ -323,13 +325,36 @@ export default function DashboardScreen() {
             </View>
             <View style={styles.nextDcaBottom}>
               <Text style={styles.nextDcaAmount}>
-                {curr}{nextSchedule.schedule.amount.toLocaleString()}
+                {nextSchedule.schedule.cycleSteps && nextSchedule.schedule.cycleSteps.length > 0
+                  ? `${curr}${nextSchedule.schedule.cycleSteps[nextSchedule.schedule.currentCycleIndex || 0]?.amount.toLocaleString()}`
+                  : `${curr}${nextSchedule.schedule.amount.toLocaleString()}`}
               </Text>
               <Text style={styles.nextDcaFreq}>
                 {FREQ_LABELS[nextSchedule.schedule.frequency]}
               </Text>
             </View>
             {(() => {
+              const cs = nextSchedule.schedule.cycleSteps;
+              if (cs && cs.length > 0) {
+                const idx = nextSchedule.schedule.currentCycleIndex || 0;
+                const currentStep = cs[idx];
+                return (
+                  <View style={styles.cycleInfo}>
+                    <View style={styles.cycleStepRow}>
+                      <Ionicons name="repeat" size={14} color={Colors.light.tint} />
+                      <Text style={styles.cycleStepLabel}>
+                        Step {idx + 1}/{cs.length}: {currentStep.ticker} {curr}{currentStep.amount.toLocaleString()}
+                      </Text>
+                    </View>
+                    <View style={styles.cycleDots}>
+                      {cs.map((_, i) => (
+                        <View key={i} style={[styles.cycleDot, i === idx && styles.cycleDotActive]} />
+                      ))}
+                    </View>
+                  </View>
+                );
+              }
+
               const scheduleAllocations = nextSchedule.schedule.tickerAllocations;
               if (scheduleAllocations && scheduleAllocations.length > 0) {
                 return (
@@ -676,5 +701,39 @@ const styles = StyleSheet.create({
     color: Colors.light.textSecondary,
     minWidth: 45,
     textAlign: "right" as const,
+  },
+  cycleInfo: {
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: Colors.light.cardBorder,
+    gap: 8,
+  },
+  cycleStepRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  cycleStepLabel: {
+    fontSize: 13,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.tintDark,
+  },
+  cycleDots: {
+    flexDirection: "row",
+    gap: 6,
+    alignItems: "center",
+  },
+  cycleDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: Colors.light.gray200,
+  },
+  cycleDotActive: {
+    backgroundColor: Colors.light.tint,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
 });

@@ -4,6 +4,14 @@
 Folio is a mobile app for defensive investors to manage dollar-cost averaging (DCA) investment strategies, track target capital allocations across asset classes, and maintain spending budgets. Built with Expo/React Native.
 
 ## Recent Changes
+- 2026-03-24: DCA Cycle Engine: DCASchedule supports cycleSteps[] array with currentCycleIndex; logging advances index (loops back at end); dashboard shows current cycle step + progress dots
+- 2026-03-24: State Separation (Gamification): DCA_Ledger (contribution log) and DCA_Streak (completedCount, currentStreak, longestStreak) tracked separately from Market_Value (ticker.allocation); logging DCA updates both; manual edits only update market value
+- 2026-03-24: DCA schedule creation supports Standard mode (fixed/% ticker allocations) and Cycle mode (sequence of ticker+amount steps)
+- 2026-03-24: Dashboard streak counter replaces "Completed" stat; shows dcaStreak.currentStreak
+- 2026-03-24: Contextual ticker search: searchTickersForAssetClass() filters results by asset class (stocks→equities, crypto→crypto, bonds→fixed income, etc.)
+- 2026-03-24: $0 ticker bug fix: tapping a ticker in search opens "Set Holding Amount" modal before adding; prevents $0 tickers
+- 2026-03-24: Custom ticker fallback always visible at bottom of search results with dashed border button
+- 2026-03-24: KeyboardAvoidingView added to all modals for proper keyboard handling
 - 2026-03-24: Single Source of Truth (Bottom-Up) architecture refactor complete: actualHoldings is now a derived useMemo from tickers (ticker-valid classes) and CustomEntry objects (non-ticker classes); eliminated all manual holdings entry, discrepancy tracking, and reconciliation systems
 - 2026-03-24: Added CustomEntry interface and CRUD (addCustomEntry/updateCustomEntry/removeCustomEntry) for non-ticker asset classes (bankAccount, hisa, custom classes)
 - 2026-03-24: Added TICKER_VALID_ASSET_KEYS Set (stocks, crypto, bonds, commodities, realEstate) to drive computed holdings routing

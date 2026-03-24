@@ -1226,3 +1226,92 @@ export function getExchangeTickerCount(exchangeId: string): number {
   if (exchangeId === "ALL") return TICKER_DATABASE.length;
   return TICKER_DATABASE.filter((t) => t.exchange === exchangeId).length;
 }
+
+const BOND_ETF_SYMBOLS = new Set([
+  "BND","AGG","TLT","SHY","IEF","TIPS","HYG","JNK","MBB","VMBS","GNMA","SPMB","CMBS","LMBS","JMBS",
+  "SPAB","SCHZ","VCIT","VCSH","VCLT","BNDX","EMB","PCY","BWX","IGIB","IGSB","FLOT","SRLN","BKLN",
+  "PFFD","PFF","USHY","ANGL","GOVT","VGSH","VGIT","VGLT","BIL","SHV","SGOV","STIP","VTIP","TIP",
+  "SPTL","ZROZ","EDV",
+]);
+
+const COMMODITY_ETF_SYMBOLS = new Set([
+  "GLD","SLV","IAU","GDX","USO","UNG","DBA","GSG","PDBC","PPLT","PALL","WEAT","CORN","SOYB","CPER","DBB",
+  "GOLD.AX","PMGOLD.AX","QAU.AX","OOO.AX",
+]);
+
+const REIT_ETF_SYMBOLS = new Set([
+  "VNQ","XLRE","NURE","REM","MORT","IGF","IFRA",
+]);
+
+const CRYPTO_ETF_SYMBOLS = new Set([
+  "IBIT","FBTC","ETHE","BITO",
+]);
+
+const STOCK_EXCHANGES = new Set([
+  "NYSE","NASDAQ","ASX","TSX","LSE","HKEX","JPX","EURONEXT","XETRA","SGX","NZX","BSE","KRX","TWSE","SSE","B3","JSE","SIX","OMX",
+]);
+
+function getETFCategory(symbol: string): "bond" | "commodity" | "reit" | "crypto" | "equity" {
+  if (BOND_ETF_SYMBOLS.has(symbol)) return "bond";
+  if (COMMODITY_ETF_SYMBOLS.has(symbol)) return "commodity";
+  if (REIT_ETF_SYMBOLS.has(symbol)) return "reit";
+  if (CRYPTO_ETF_SYMBOLS.has(symbol)) return "crypto";
+  return "equity";
+}
+
+function tickerMatchesAssetClass(t: TickerInfo, assetKey: string): boolean {
+  switch (assetKey) {
+    case "stocks":
+      if (STOCK_EXCHANGES.has(t.exchange)) return true;
+      if (t.exchange === "ETF") return getETFCategory(t.symbol) === "equity";
+      return false;
+    case "crypto":
+      if (t.exchange === "CRYPTO") return true;
+      if (t.exchange === "ETF") return getETFCategory(t.symbol) === "crypto";
+      return false;
+    case "bonds":
+      if (t.exchange === "FIXED_INCOME") return true;
+      if (t.exchange === "ETF") return getETFCategory(t.symbol) === "bond";
+      return false;
+    case "commodities":
+      if (t.exchange === "ETF") return getETFCategory(t.symbol) === "commodity";
+      return false;
+    case "realEstate":
+      if (t.exchange === "ETF") return getETFCategory(t.symbol) === "reit";
+      return false;
+    default:
+      return true;
+  }
+}
+
+export function searchTickersForAssetClass(assetKey: string, query: string, limit: number = 50): TickerInfo[] {
+  const q = query.toLowerCase().trim();
+  let results = TICKER_DATABASE.filter((t) => tickerMatchesAssetClass(t, assetKey));
+
+  if (q.length === 0) {
+    return results.slice(0, limit);
+  }
+
+  const scored = results.map((t) => {
+    const symLower = t.symbol.toLowerCase();
+    const nameLower = t.name.toLowerCase();
+    let score = 0;
+    if (symLower === q) score = 100;
+    else if (symLower.startsWith(q)) score = 80;
+    else if (symLower.includes(q)) score = 60;
+    else if (nameLower.startsWith(q)) score = 50;
+    else if (nameLower.includes(q)) score = 40;
+    else score = -1;
+    return { ticker: t, score };
+  });
+
+  return scored
+    .filter((s) => s.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((s) => s.ticker);
+}
+
+export function getAssetClassTickerCount(assetKey: string): number {
+  return TICKER_DATABASE.filter((t) => tickerMatchesAssetClass(t, assetKey)).length;
+}

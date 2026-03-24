@@ -1,0 +1,26 @@
+I need to implement several major architectural and UI updates to the app, focusing on state separation, advanced DCA scheduling, and UI stability. Please execute the following modules step-by-step. Do not move to the next module until the previous one is fully implemented and stable.
+
+### MODULE 1: The Ticker Database & UI Fixes
+1.  **Hardcoded Ticker Arrays:** Create a local database (e.g., a JSON object or constants file) containing the top 50 S&P 500 tickers, top 50 ASX tickers, top 50 Cryptocurrencies, and common Commodities.
+2.  **Contextual Search:** When a user selects a Ticker-Valid Asset Class (TVAC), the search bar should ONLY autosuggest from the corresponding hardcoded array.
+3.  **Custom Ticker Fallback:** At the bottom of every search result list, include a button: "+ Add Custom Ticker [User Input]". This allows users to add assets not in the hardcoded list.
+4.  **The $0 Ticker Bug Fix:** Modify the `onClick` event for selecting a ticker. Do NOT instantly add the ticker to the database with a $0 value. Instead, open a modal or bottom-sheet prompting the user to enter their current holding amount. Include a "Confirm" and "Cancel/Back" button.
+5.  **Keyboard Obscuring Fix:** Apply `scrollIntoView({ behavior: "smooth", block: "center" })` to the active input fields across the Investments and DCA setup pages. Add CSS `padding-bottom: env(safe-area-inset-bottom);` and ensure the submit buttons dynamically push above the mobile keyboard.
+
+### MODULE 2: Gamification & State Separation (Discipline Engine)
+We need to separate the "Act of Investing" from "Market Value Fluctuations" to gamify the user's discipline.
+1.  **Create Two Distinct States:**
+    * `DCA_Ledger`: A log of user actions (Contributions).
+    * `Market_Value`: The current value of the portfolio (what is currently displayed on the Investments page).
+2.  **Logging a DCA:** When a user clicks "Log DCA":
+    * Add the exact contributed amount to the `DCA_Ledger`.
+    * Increment the user's "Completed DCAs" streak (Gamification metric).
+    * Add the exact contributed amount to the specific ticker's `Market_Value`.
+3.  **Manual Updates:** If a user manually edits a ticker amount on the Investments page (e.g., to reconcile market growth), update ONLY the `Market_Value` state. Do NOT modify the `DCA_Ledger` or break the "Completed DCAs" streak. 
+
+### MODULE 3: The DCA Cycle Engine (Alternating Schedules)
+Standard "monthly" schedules are insufficient. We need a sequence-based cycle engine.
+1.  **Sequence Arrays:** When setting up a DCA, allow the user to create a looping sequence array of investments. 
+2.  **Test Case Implementation:** Ensure the logic natively supports a sequence like `[ {ticker: 'IVV.AX', amount: 1000}, {ticker: 'IVV.AX', amount: 1000}, {ticker: 'VEU', amount: 1000} ]`.
+3.  **Cycle Tracking:** The app must track the `currentIndex` of the array. When the user logs the current pending DCA, the app moves to the next index for the following month. If it reaches the end of the array, it loops back to index 0.
+4.  **Dashboard UI:** On the main dashboard, cleanly display the *next* upcoming investment in the cycle based on the `currentIndex`, alongside the gamified "Completed DCAs" streak counter.

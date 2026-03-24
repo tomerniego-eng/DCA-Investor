@@ -17,6 +17,8 @@ const KEYS = {
   BUDGET_CONFIG: "steadyfolio_budget_config",
   TARGET_ALLOCATIONS_ENABLED: "steadyfolio_target_alloc_enabled",
   CUSTOM_ENTRIES: "steadyfolio_custom_entries",
+  DCA_LEDGER: "steadyfolio_dca_ledger",
+  DCA_STREAK: "steadyfolio_dca_streak",
 };
 
 // ─── Income Frequency ────────────────────────────────────────────────────────
@@ -275,6 +277,12 @@ export interface DCATickerAllocation {
   value: number;
 }
 
+export interface CycleStep {
+  ticker: string;
+  amount: number;
+  label?: string;
+}
+
 export interface DCASchedule {
   id: string;
   amount: number;
@@ -286,7 +294,34 @@ export interface DCASchedule {
   active: boolean;
   createdAt: string;
   tickerAllocations?: DCATickerAllocation[];
+  cycleSteps?: CycleStep[];
+  currentCycleIndex?: number;
 }
+
+// ─── DCA Ledger & Streak (Gamification) ─────────────────────────────────────
+
+export interface DCALedgerEntry {
+  id: string;
+  date: string;
+  scheduleId: string;
+  amount: number;
+  tickers: { symbol: string; amount: number }[];
+  cycleIndex?: number;
+}
+
+export interface DCAStreak {
+  completedCount: number;
+  currentStreak: number;
+  longestStreak: number;
+  lastCompletedDate: string | null;
+}
+
+export const DEFAULT_DCA_STREAK: DCAStreak = {
+  completedCount: 0,
+  currentStreak: 0,
+  longestStreak: 0,
+  lastCompletedDate: null,
+};
 
 // ─── Spending ────────────────────────────────────────────────────────────────
 
@@ -757,6 +792,12 @@ export const AppStorage = {
 
   getCustomEntries: () => getItem<CustomEntry[]>(KEYS.CUSTOM_ENTRIES, []),
   setCustomEntries: (entries: CustomEntry[]) => setItem(KEYS.CUSTOM_ENTRIES, entries),
+
+  getDCALedger: () => getItem<DCALedgerEntry[]>(KEYS.DCA_LEDGER, []),
+  setDCALedger: (l: DCALedgerEntry[]) => setItem(KEYS.DCA_LEDGER, l),
+
+  getDCAStreak: () => getItem<DCAStreak>(KEYS.DCA_STREAK, DEFAULT_DCA_STREAK),
+  setDCAStreak: (s: DCAStreak) => setItem(KEYS.DCA_STREAK, s),
 
   clearAll: () => AsyncStorage.multiRemove(Object.values(KEYS)),
 };

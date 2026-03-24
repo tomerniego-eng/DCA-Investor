@@ -15,11 +15,14 @@ import {
   NotificationSettings,
   BudgetConfig,
   CustomEntry,
+  DCALedgerEntry,
+  DCAStreak,
   DEFAULT_ASSET_CLASSES,
   DEFAULT_ALLOCATION,
   DEFAULT_SPENDING,
   DEFAULT_NOTIFICATION_SETTINGS,
   DEFAULT_BUDGET_CONFIG,
+  DEFAULT_DCA_STREAK,
   buildDefaultAllocation,
   getAssetKeyForTicker,
   computeTickerTotalsByAssetKey,
@@ -41,7 +44,7 @@ interface AppContextValue {
   allocation: AssetAllocation;
   setAllocation: (a: AssetAllocation) => Promise<void>;
   tickers: Ticker[];
-  addTicker: (symbol: string, name: string, exchange?: string, securityType?: SecurityType) => Promise<void>;
+  addTicker: (symbol: string, name: string, exchange?: string, securityType?: SecurityType) => Promise<string>;
   removeTicker: (id: string) => Promise<void>;
   updateTickerAllocations: (updates: { id: string; allocation: number }[]) => Promise<void>;
   dcaSchedules: DCASchedule[];
@@ -71,6 +74,8 @@ interface AppContextValue {
   addCustomEntry: (assetKey: string, label: string, amount: number) => Promise<void>;
   updateCustomEntry: (id: string, label: string, amount: number) => Promise<void>;
   removeCustomEntry: (id: string) => Promise<void>;
+  dcaLedger: DCALedgerEntry[];
+  dcaStreak: DCAStreak;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -90,10 +95,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [notificationSettings, setNotificationSettingsState] = useState<NotificationSettings>(DEFAULT_NOTIFICATION_SETTINGS);
   const [targetAllocationsEnabled, setTargetAllocationsEnabledState] = useState(true);
   const [customEntries, setCustomEntriesState] = useState<CustomEntry[]>([]);
+  const [dcaLedger, setDCALedgerState] = useState<DCALedgerEntry[]>([]);
+  const [dcaStreak, setDCAStreakState] = useState<DCAStreak>(DEFAULT_DCA_STREAK);
 
   useEffect(() => {
     (async () => {
-      const [ob, pr, ac, al, ti, ds, sb, bc, il, sl, ns, tae, ce] = await Promise.all([
+      const [ob, pr, ac, al, ti, ds, sb, bc, il, sl, ns, tae, ce, dl, dstr] = await Promise.all([
         AppStorage.isOnboardingDone(),
         AppStorage.getProfile(),
         AppStorage.getAssetClasses(),
@@ -107,6 +114,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         AppStorage.getNotificationSettings(),
         AppStorage.getTargetAllocationsEnabled(),
         AppStorage.getCustomEntries(),
+        AppStorage.getDCALedger(),
+        AppStorage.getDCAStreak(),
       ]);
 
       setTargetAllocationsEnabledState(tae);
@@ -167,6 +176,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setInvestmentLogState(il);
       setSpendingLogState(sl);
       setCustomEntriesState(ce || []);
+      setDCALedgerState(dl || []);
+      setDCAStreakState(dstr || DEFAULT_DCA_STREAK);
 
       // One-time migration: if no custom entries exist, try to migrate legacy manual holdings
       // for non-ticker asset classes from old storage
@@ -285,9 +296,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await AppStorage.setAllocation(a);
   }, []);
 
-  const addTicker = useCallback(async (symbol: string, name: string, exchange?: string, secType?: SecurityType) => {
+  const addTicker = useCallback(async (symbol: string, name: string, exchange?: string, secType?: SecurityType): Promise<string> => {
     const existing = tickers.find((t) => t.symbol.toUpperCase() === symbol.toUpperCase());
-    if (existing) return;
+    if (existing) return existing.id;
     const newTicker: Ticker = {
       id: Crypto.randomUUID(),
       symbol: symbol.toUpperCase(),
@@ -299,6 +310,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const updated = [...tickers, newTicker];
     setTickersState(updated);
     await AppStorage.setTickers(updated);
+    return newTicker.id;
   }, [tickers]);
 
   const removeTicker = useCallback(async (id: string) => {
@@ -328,7 +340,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [dcaSchedules]);
 
   const updateDCASchedule = useCallback(async (id: string, updates: Partial<DCASchedule>) => {
-    const updated = dcaSchedules.map((s) => (s.id === id ? { ...s, ...updates } : s));
+    const updated = dcaSchedules.map((s) => {
+      if (s.id !== id) return s;
+      const merged = { ...s, ...updates };
+      if (merged.cycleSteps && merged.cycleSteps.length > 0) {
+        merged.currentCycleIndex = Math.min(
+          merged.currentCycleIndex || 0,
+          merged.cycleSteps.length - 1
+        );
+      } else {
+        merged.currentCycleIndex = 0;
+      }
+      return merged;
+    });
     setDCASchedulesState(updated);
     await AppStorage.setDCASchedules(updated);
   }, [dcaSchedules]);
@@ -353,44 +377,77 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const schedule = dcaSchedules.find((s) => s.id === scheduleId);
     if (!schedule) return;
 
-    const effectiveAmount = actualAmount !== undefined && actualAmount > 0 ? actualAmount : schedule.amount;
-    const scaleFactor = effectiveAmount / (schedule.amount || 1);
-
     let tickerAmounts: { symbol: string; amount: number }[];
     let logAmount: number;
     let updatedTickers = [...tickers];
+    let cycleIndex: number | undefined;
 
-    if (schedule.tickerAllocations && schedule.tickerAllocations.length > 0) {
-      tickerAmounts = [];
-      for (const ta of schedule.tickerAllocations) {
-        let baseAmount = ta.value;
-        if (ta.mode === "percentage") {
-          baseAmount = schedule.amount * (ta.value / 100);
-        }
-        const scaledAmount = baseAmount * scaleFactor;
-        tickerAmounts.push({ symbol: ta.symbol, amount: scaledAmount });
+    if (schedule.cycleSteps && schedule.cycleSteps.length > 0) {
+      const idx = schedule.currentCycleIndex || 0;
+      const step = schedule.cycleSteps[idx];
+      const stepAmount = actualAmount !== undefined && actualAmount > 0 ? actualAmount : step.amount;
+      tickerAmounts = [{ symbol: step.ticker, amount: stepAmount }];
+      logAmount = stepAmount;
+      cycleIndex = idx;
 
-        let existingIdx = updatedTickers.findIndex((t) => t.symbol.toUpperCase() === ta.symbol.toUpperCase());
-        if (existingIdx < 0) existingIdx = updatedTickers.findIndex((t) => t.id === ta.tickerId);
-        if (existingIdx >= 0) {
-          updatedTickers[existingIdx] = {
-            ...updatedTickers[existingIdx],
-            allocation: updatedTickers[existingIdx].allocation + scaledAmount,
-          };
-        } else {
-          updatedTickers.push({
-            id: Crypto.randomUUID(),
-            symbol: ta.symbol.toUpperCase(),
-            name: ta.symbol,
-            allocation: scaledAmount,
-            securityType: inferSecurityType(ta.symbol, ""),
-          });
-        }
+      let existingIdx = updatedTickers.findIndex((t) => t.symbol.toUpperCase() === step.ticker.toUpperCase());
+      if (existingIdx >= 0) {
+        updatedTickers[existingIdx] = {
+          ...updatedTickers[existingIdx],
+          allocation: updatedTickers[existingIdx].allocation + stepAmount,
+        };
+      } else {
+        updatedTickers.push({
+          id: Crypto.randomUUID(),
+          symbol: step.ticker.toUpperCase(),
+          name: step.label || step.ticker,
+          allocation: stepAmount,
+          securityType: inferSecurityType(step.ticker, ""),
+        });
       }
-      logAmount = tickerAmounts.reduce((s, t) => s + t.amount, 0) || effectiveAmount;
+
+      const nextIndex = (idx + 1) % schedule.cycleSteps.length;
+      const updatedSchedules = dcaSchedules.map((s) =>
+        s.id === scheduleId ? { ...s, currentCycleIndex: nextIndex } : s
+      );
+      setDCASchedulesState(updatedSchedules);
+      await AppStorage.setDCASchedules(updatedSchedules);
     } else {
-      tickerAmounts = tickers.filter((t) => t.allocation > 0).map((t) => ({ symbol: t.symbol, amount: t.allocation }));
-      logAmount = effectiveAmount;
+      const effectiveAmount = actualAmount !== undefined && actualAmount > 0 ? actualAmount : schedule.amount;
+      const scaleFactor = effectiveAmount / (schedule.amount || 1);
+
+      if (schedule.tickerAllocations && schedule.tickerAllocations.length > 0) {
+        tickerAmounts = [];
+        for (const ta of schedule.tickerAllocations) {
+          let baseAmount = ta.value;
+          if (ta.mode === "percentage") {
+            baseAmount = schedule.amount * (ta.value / 100);
+          }
+          const scaledAmount = baseAmount * scaleFactor;
+          tickerAmounts.push({ symbol: ta.symbol, amount: scaledAmount });
+
+          let existingIdx = updatedTickers.findIndex((t) => t.symbol.toUpperCase() === ta.symbol.toUpperCase());
+          if (existingIdx < 0) existingIdx = updatedTickers.findIndex((t) => t.id === ta.tickerId);
+          if (existingIdx >= 0) {
+            updatedTickers[existingIdx] = {
+              ...updatedTickers[existingIdx],
+              allocation: updatedTickers[existingIdx].allocation + scaledAmount,
+            };
+          } else {
+            updatedTickers.push({
+              id: Crypto.randomUUID(),
+              symbol: ta.symbol.toUpperCase(),
+              name: ta.symbol,
+              allocation: scaledAmount,
+              securityType: inferSecurityType(ta.symbol, ""),
+            });
+          }
+        }
+        logAmount = tickerAmounts.reduce((s, t) => s + t.amount, 0) || effectiveAmount;
+      } else {
+        tickerAmounts = tickers.filter((t) => t.allocation > 0).map((t) => ({ symbol: t.symbol, amount: t.allocation }));
+        logAmount = effectiveAmount;
+      }
     }
 
     setTickersState(updatedTickers);
@@ -406,7 +463,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const updatedLog = [newEntry, ...investmentLog];
     setInvestmentLogState(updatedLog);
     await AppStorage.setInvestmentLog(updatedLog);
-  }, [tickers, dcaSchedules, investmentLog]);
+
+    const ledgerEntry: DCALedgerEntry = {
+      id: Crypto.randomUUID(),
+      date: new Date().toISOString(),
+      scheduleId,
+      amount: logAmount,
+      tickers: tickerAmounts,
+      cycleIndex,
+    };
+    const updatedLedger = [ledgerEntry, ...dcaLedger];
+    setDCALedgerState(updatedLedger);
+    await AppStorage.setDCALedger(updatedLedger);
+
+    const today = new Date().toISOString().split("T")[0];
+    const newStreak: DCAStreak = {
+      completedCount: dcaStreak.completedCount + 1,
+      currentStreak: dcaStreak.currentStreak + 1,
+      longestStreak: Math.max(dcaStreak.longestStreak, dcaStreak.currentStreak + 1),
+      lastCompletedDate: today,
+    };
+    setDCAStreakState(newStreak);
+    await AppStorage.setDCAStreak(newStreak);
+  }, [tickers, dcaSchedules, investmentLog, dcaLedger, dcaStreak]);
 
   const reverseDCAInvestment = useCallback(async (entryId: string) => {
     const entry = investmentLog.find((e) => e.id === entryId);
@@ -427,7 +506,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const updatedLog = investmentLog.filter((e) => e.id !== entryId);
     setInvestmentLogState(updatedLog);
     await AppStorage.setInvestmentLog(updatedLog);
-  }, [tickers, investmentLog]);
+
+    const ledgerIdx = dcaLedger.findIndex((le) =>
+      le.amount === entry.amount && le.date.split("T")[0] === entry.date.split("T")[0]
+    );
+    if (ledgerIdx >= 0) {
+      const updatedLedger = [...dcaLedger];
+      updatedLedger.splice(ledgerIdx, 1);
+      setDCALedgerState(updatedLedger);
+      await AppStorage.setDCALedger(updatedLedger);
+    }
+
+    const newCount = Math.max(0, dcaStreak.completedCount - 1);
+    const newCurrent = Math.max(0, dcaStreak.currentStreak - 1);
+    const updatedStreak: DCAStreak = {
+      completedCount: newCount,
+      currentStreak: newCurrent,
+      longestStreak: dcaStreak.longestStreak,
+    };
+    setDCAStreakState(updatedStreak);
+    await AppStorage.setDCAStreak(updatedStreak);
+  }, [tickers, investmentLog, dcaLedger, dcaStreak]);
 
   const addInvestmentLog = useCallback(async (entry: Omit<InvestmentLogEntry, "id">) => {
     const newEntry: InvestmentLogEntry = { ...entry, id: Crypto.randomUUID() };
@@ -535,6 +634,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       addCustomEntry,
       updateCustomEntry,
       removeCustomEntry,
+      dcaLedger,
+      dcaStreak,
     }),
     [
       loading, onboardingDone, setOnboardingDone, profile, setProfile,
@@ -549,6 +650,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       totalHoldings, notificationSettings, setNotificationSettings,
       targetAllocationsEnabled, setTargetAllocationsEnabled,
       customEntries, addCustomEntry, updateCustomEntry, removeCustomEntry,
+      dcaLedger, dcaStreak,
     ]
   );
 

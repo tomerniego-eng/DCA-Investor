@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   Alert,
   Platform,
   Modal,
+  KeyboardAvoidingView,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons, Feather } from "@expo/vector-icons";
@@ -21,9 +22,10 @@ import {
   SecurityType,
   Ticker,
   CustomEntry,
+  CycleStep,
   TICKER_VALID_ASSET_KEYS,
 } from "@/lib/storage";
-import { searchTickers, EXCHANGES, getExchangeTickerCount } from "@/lib/tickers";
+import { searchTickers, searchTickersForAssetClass, getAssetClassTickerCount, EXCHANGES, getExchangeTickerCount, TickerInfo } from "@/lib/tickers";
 
 const FREQ_OPTIONS: { label: string; value: DCAFrequency }[] = [
   { label: "Weekly", value: "weekly" },
@@ -66,10 +68,15 @@ export default function InvestScreen() {
 
   // ─── Ticker add state ─────────────────────────────────────────────────────
   const [showAddTicker, setShowAddTicker] = useState(false);
+  const [addTickerAssetKey, setAddTickerAssetKey] = useState<string | null>(null);
   const [tickerSearch, setTickerSearch] = useState("");
   const [selectedExchange, setSelectedExchange] = useState("ALL");
   const [tickerAllocStr, setTickerAllocStr] = useState<Record<string, string>>({});
   const [focusedTickerId, setFocusedTickerId] = useState<string | null>(null);
+
+  // ─── Pending ticker (amount entry before adding) ──────────────────────────
+  const [pendingTicker, setPendingTicker] = useState<TickerInfo | null>(null);
+  const [pendingTickerAmount, setPendingTickerAmount] = useState("");
 
   // ─── Custom entry state ───────────────────────────────────────────────────
   const [showAddCustomEntry, setShowAddCustomEntry] = useState(false);
@@ -87,6 +94,10 @@ export default function InvestScreen() {
   const [schedDayOfWeek, setSchedDayOfWeek] = useState(1);
   const [schedTickerAllocs, setSchedTickerAllocs] = useState<DCATickerAllocation[]>([]);
   const [schedTickerSearch, setSchedTickerSearch] = useState("");
+  const [schedCycleSteps, setSchedCycleSteps] = useState<CycleStep[]>([]);
+  const [schedUseCycle, setSchedUseCycle] = useState(false);
+  const [cycleStepTicker, setCycleStepTicker] = useState("");
+  const [cycleStepAmount, setCycleStepAmount] = useState("");
 
   // ─── Log confirm state ────────────────────────────────────────────────────
   const [logConfirmModal, setLogConfirmModal] = useState<{ scheduleId: string; targetAmount: number } | null>(null);
@@ -132,9 +143,11 @@ export default function InvestScreen() {
   }, [customEntries, assetClasses]);
 
   const filteredTickers = useMemo(() => {
-    const results = searchTickers(tickerSearch, selectedExchange, 50);
+    const results = addTickerAssetKey
+      ? searchTickersForAssetClass(addTickerAssetKey, tickerSearch, 50)
+      : searchTickers(tickerSearch, selectedExchange, 50);
     return results.filter((t) => !tickers.find((ex) => ex.symbol === t.symbol));
-  }, [tickerSearch, selectedExchange, tickers]);
+  }, [tickerSearch, selectedExchange, addTickerAssetKey, tickers]);
 
   const schedBrowseTickers = useMemo(() => {
     if (!schedTickerSearch.trim()) return tickers;
@@ -172,6 +185,10 @@ export default function InvestScreen() {
     setSchedTickerAllocs([]);
     setSchedTickerSearch("");
     setEditingScheduleId(null);
+    setSchedCycleSteps([]);
+    setSchedUseCycle(false);
+    setCycleStepTicker("");
+    setCycleStepAmount("");
   };
 
   const openEditSchedule = (scheduleId: string) => {
@@ -184,29 +201,60 @@ export default function InvestScreen() {
     setSchedDayOfWeek(s.dayOfWeek);
     setSchedTickerAllocs(s.tickerAllocations ? [...s.tickerAllocations] : []);
     setSchedTickerSearch("");
+    setSchedCycleSteps(s.cycleSteps ? [...s.cycleSteps] : []);
+    setSchedUseCycle(!!(s.cycleSteps && s.cycleSteps.length > 0));
+    setCycleStepTicker("");
+    setCycleStepAmount("");
     setShowAddSchedule(true);
   };
 
   const handleSaveSchedule = async () => {
-    const amount = parseFloat(schedAmount);
-    if (!amount || amount <= 0) return;
-    if (schedTickerAllocTotal.exceeds) return;
-    for (const ta of schedTickerAllocs) {
-      if (!tickers.find((t) => t.symbol.toUpperCase() === ta.symbol.toUpperCase())) {
-        await addTicker(ta.symbol.toUpperCase(), ta.symbol, undefined);
+    if (schedUseCycle && schedCycleSteps.length > 0) {
+      const totalCycleAmount = schedCycleSteps.reduce((sum, s) => sum + s.amount, 0);
+      const baseData = {
+        amount: totalCycleAmount,
+        frequency: schedFreq,
+        dayOfWeek: schedDayOfWeek,
+        dayOfMonth: schedDay,
+        cycleSteps: schedCycleSteps,
+        tickerAllocations: undefined as DCATickerAllocation[] | undefined,
+      };
+      for (const step of schedCycleSteps) {
+        if (!tickers.find((t) => t.symbol.toUpperCase() === step.ticker.toUpperCase())) {
+          await addTicker(step.ticker.toUpperCase(), step.ticker, undefined);
+        }
       }
-    }
-    if (editingScheduleId) {
-      await updateDCASchedule(editingScheduleId, {
-        amount, frequency: schedFreq, dayOfWeek: schedDayOfWeek, dayOfMonth: schedDay,
-        tickerAllocations: schedTickerAllocs.length > 0 ? schedTickerAllocs : undefined,
-      });
+      if (editingScheduleId) {
+        await updateDCASchedule(editingScheduleId, baseData);
+      } else {
+        await addDCASchedule({
+          ...baseData,
+          timeHour: 9, timeMinute: 0, active: true,
+          currentCycleIndex: 0,
+        });
+      }
     } else {
-      await addDCASchedule({
-        amount, frequency: schedFreq, dayOfWeek: schedDayOfWeek, dayOfMonth: schedDay,
-        timeHour: 9, timeMinute: 0, active: true,
-        tickerAllocations: schedTickerAllocs.length > 0 ? schedTickerAllocs : undefined,
-      });
+      const amount = parseFloat(schedAmount);
+      if (!amount || amount <= 0) return;
+      if (schedTickerAllocTotal.exceeds) return;
+      for (const ta of schedTickerAllocs) {
+        if (!tickers.find((t) => t.symbol.toUpperCase() === ta.symbol.toUpperCase())) {
+          await addTicker(ta.symbol.toUpperCase(), ta.symbol, undefined);
+        }
+      }
+      if (editingScheduleId) {
+        await updateDCASchedule(editingScheduleId, {
+          amount, frequency: schedFreq, dayOfWeek: schedDayOfWeek, dayOfMonth: schedDay,
+          tickerAllocations: schedTickerAllocs.length > 0 ? schedTickerAllocs : undefined,
+          cycleSteps: undefined,
+        });
+      } else {
+        await addDCASchedule({
+          amount, frequency: schedFreq, dayOfWeek: schedDayOfWeek, dayOfMonth: schedDay,
+          timeHour: 9, timeMinute: 0, active: true,
+          tickerAllocations: schedTickerAllocs.length > 0 ? schedTickerAllocs : undefined,
+        });
+      }
     }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setShowAddSchedule(false);
@@ -216,8 +264,15 @@ export default function InvestScreen() {
   const handleLogInvestment = (scheduleId: string) => {
     const schedule = dcaSchedules.find((s) => s.id === scheduleId);
     if (!schedule) return;
-    setLogConfirmModal({ scheduleId, targetAmount: schedule.amount });
-    setLogActualAmount(schedule.amount.toString());
+    if (schedule.cycleSteps && schedule.cycleSteps.length > 0) {
+      const idx = Math.min(schedule.currentCycleIndex || 0, schedule.cycleSteps.length - 1);
+      const step = schedule.cycleSteps[idx];
+      setLogConfirmModal({ scheduleId, targetAmount: step.amount });
+      setLogActualAmount(step.amount.toString());
+    } else {
+      setLogConfirmModal({ scheduleId, targetAmount: schedule.amount });
+      setLogActualAmount(schedule.amount.toString());
+    }
   };
 
   const handleConfirmLog = async () => {
@@ -330,6 +385,9 @@ export default function InvestScreen() {
                     onPress={() => {
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                       if (isTickerValid) {
+                        setAddTickerAssetKey(ac.key);
+                        setTickerSearch("");
+                        setSelectedExchange("ALL");
                         setShowAddTicker(true);
                       } else {
                         openAddCustomEntry(ac.key);
@@ -502,7 +560,26 @@ export default function InvestScreen() {
                     </Pressable>
                   </View>
                 </View>
-                {schedule.tickerAllocations && schedule.tickerAllocations.length > 0 && (
+                {schedule.cycleSteps && schedule.cycleSteps.length > 0 ? (
+                  <View style={styles.schedTickerBadges}>
+                    <View style={[styles.schedTickerBadge, { backgroundColor: "rgba(0, 201, 167, 0.15)" }]}>
+                      <Ionicons name="repeat" size={12} color={Colors.light.tint} />
+                      <Text style={styles.schedTickerBadgeText}>
+                        Step {(schedule.currentCycleIndex || 0) + 1}/{schedule.cycleSteps.length}
+                      </Text>
+                    </View>
+                    {schedule.cycleSteps.map((step, i) => (
+                      <View key={i} style={[
+                        styles.schedTickerBadge,
+                        i === (schedule.currentCycleIndex || 0) && { borderWidth: 1, borderColor: Colors.light.tint }
+                      ]}>
+                        <Text style={styles.schedTickerBadgeText}>
+                          {step.ticker} {curr}{step.amount}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : schedule.tickerAllocations && schedule.tickerAllocations.length > 0 ? (
                   <View style={styles.schedTickerBadges}>
                     {schedule.tickerAllocations.map((ta) => (
                       <View key={ta.tickerId} style={styles.schedTickerBadge}>
@@ -512,7 +589,7 @@ export default function InvestScreen() {
                       </View>
                     ))}
                   </View>
-                )}
+                ) : null}
                 <View style={styles.scheduleBottom}>
                   <Pressable
                     style={[styles.logBtn, !schedule.active && styles.logBtnDisabled]}
@@ -610,15 +687,24 @@ export default function InvestScreen() {
       </ScrollView>
 
       {/* ── Add Ticker Modal ────────────────────────────────────────────── */}
-      <Modal visible={showAddTicker} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
+      <Modal visible={showAddTicker && !pendingTicker} animationType="slide" transparent>
+        <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === "ios" ? "padding" : undefined}>
           <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Add Ticker</Text>
-              <Pressable onPress={() => { setShowAddTicker(false); setTickerSearch(""); setSelectedExchange("ALL"); }}>
+              <Text style={styles.modalTitle}>
+                Add {addTickerAssetKey ? (assetLabels[addTickerAssetKey] || "Ticker") : "Ticker"}
+              </Text>
+              <Pressable onPress={() => { setShowAddTicker(false); setTickerSearch(""); setSelectedExchange("ALL"); setAddTickerAssetKey(null); }}>
                 <Feather name="x" size={24} color={Colors.light.text} />
               </Pressable>
             </View>
+            {addTickerAssetKey && (
+              <View style={styles.contextBadge}>
+                <Text style={styles.contextBadgeText}>
+                  Showing {getAssetClassTickerCount(addTickerAssetKey)} tickers for {assetLabels[addTickerAssetKey]}
+                </Text>
+              </View>
+            )}
             <TextInput
               style={styles.searchInput}
               value={tickerSearch}
@@ -627,33 +713,15 @@ export default function InvestScreen() {
               placeholderTextColor={Colors.light.gray300}
               autoFocus
             />
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.exchangeScroll} contentContainerStyle={styles.exchangeScrollContent}>
-              {EXCHANGES.map((ex) => (
-                <Pressable
-                  key={ex.id}
-                  style={[styles.exchangeChip, selectedExchange === ex.id && styles.exchangeChipActive]}
-                  onPress={() => setSelectedExchange(ex.id)}
-                >
-                  <Text style={[styles.exchangeChipText, selectedExchange === ex.id && styles.exchangeChipTextActive]}>
-                    {ex.id === "ALL" ? "All" : ex.name}
-                  </Text>
-                  <Text style={[styles.exchangeChipCount, selectedExchange === ex.id && styles.exchangeChipCountActive]}>
-                    {getExchangeTickerCount(ex.id)}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
             <ScrollView style={styles.tickerList} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
               {filteredTickers.map((t) => (
                 <Pressable
                   key={t.symbol}
                   style={styles.tickerOption}
-                  onPress={async () => {
-                    await addTicker(t.symbol, t.name, t.exchange);
+                  onPress={() => {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                    setShowAddTicker(false);
-                    setTickerSearch("");
-                    setSelectedExchange("ALL");
+                    setPendingTicker(t);
+                    setPendingTickerAmount("");
                   }}
                 >
                   <View style={styles.tickerOptInfo}>
@@ -670,35 +738,94 @@ export default function InvestScreen() {
                 <View style={styles.noResults}>
                   <Feather name="search" size={36} color={Colors.light.gray300} />
                   <Text style={styles.noResultsTitle}>No matches for "{tickerSearch}"</Text>
-                  <Text style={styles.noResultsDesc}>Try a different exchange, or add it as a custom ticker.</Text>
-                  <View style={styles.noResultsActions}>
-                    <Pressable
-                      style={styles.noResultsAddBtn}
-                      onPress={async () => {
-                        await addTicker(tickerSearch.toUpperCase(), tickerSearch.toUpperCase());
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                        setShowAddTicker(false);
-                        setTickerSearch("");
-                        setSelectedExchange("ALL");
-                      }}
-                    >
-                      <Ionicons name="add-circle-outline" size={18} color={Colors.light.white} />
-                      <Text style={styles.noResultsAddText}>Add "{tickerSearch.toUpperCase()}"</Text>
-                    </Pressable>
-                    <Pressable style={styles.noResultsClearBtn} onPress={() => setTickerSearch("")}>
-                      <Text style={styles.noResultsClearText}>Clear Search</Text>
-                    </Pressable>
-                  </View>
+                  <Text style={styles.noResultsDesc}>Try a different search, or add it as a custom ticker below.</Text>
                 </View>
+              )}
+              {tickerSearch.length > 0 && (
+                <Pressable
+                  style={styles.customTickerBtn}
+                  onPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    setPendingTicker({ symbol: tickerSearch.toUpperCase(), name: tickerSearch.toUpperCase(), exchange: "CUSTOM" });
+                    setPendingTickerAmount("");
+                  }}
+                >
+                  <Ionicons name="add-circle-outline" size={18} color={Colors.light.tint} />
+                  <Text style={styles.customTickerBtnText}>+ Add Custom Ticker "{tickerSearch.toUpperCase()}"</Text>
+                </Pressable>
               )}
               {tickerSearch.length === 0 && filteredTickers.length > 0 && (
                 <Text style={styles.browseHint}>
-                  Showing {filteredTickers.length} of {getExchangeTickerCount(selectedExchange)} tickers. Search to find more.
+                  {addTickerAssetKey
+                    ? `Showing ${filteredTickers.length} of ${getAssetClassTickerCount(addTickerAssetKey)} tickers. Search to find more.`
+                    : `Showing ${filteredTickers.length} tickers. Search to find more.`}
                 </Text>
               )}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* ── Pending Ticker Amount Entry ──────────────────────────────────── */}
+      <Modal visible={!!pendingTicker} animationType="slide" transparent>
+        <KeyboardAvoidingView style={styles.modalOverlay} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+          <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Set Holding Amount</Text>
+              <Pressable onPress={() => setPendingTicker(null)}>
+                <Feather name="x" size={24} color={Colors.light.text} />
+              </Pressable>
+            </View>
+            {pendingTicker && (
+              <>
+                <View style={styles.pendingTickerInfo}>
+                  <Text style={styles.pendingTickerSymbol}>{pendingTicker.symbol}</Text>
+                  <Text style={styles.pendingTickerName}>{pendingTicker.name}</Text>
+                </View>
+                <Text style={styles.fieldLabel}>Current Holding Amount</Text>
+                <View style={styles.amountRow}>
+                  <Text style={styles.amountCurr}>{curr}</Text>
+                  <TextInput
+                    style={styles.amountInput}
+                    value={pendingTickerAmount}
+                    onChangeText={(v) => setPendingTickerAmount(v.replace(/[^0-9.]/g, ""))}
+                    placeholder="0"
+                    placeholderTextColor={Colors.light.gray300}
+                    keyboardType="decimal-pad"
+                    returnKeyType="done"
+                    selectTextOnFocus
+                    autoFocus
+                  />
+                </View>
+                <View style={styles.pendingTickerActions}>
+                  <Pressable
+                    style={styles.pendingCancelBtn}
+                    onPress={() => setPendingTicker(null)}
+                  >
+                    <Text style={styles.pendingCancelText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.saveBtn}
+                    onPress={async () => {
+                      const amount = parseFloat(pendingTickerAmount) || 0;
+                      const tickerId = await addTicker(pendingTicker.symbol, pendingTicker.name, pendingTicker.exchange !== "CUSTOM" ? pendingTicker.exchange : undefined);
+                      if (amount > 0 && tickerId) {
+                        await updateTickerAllocations([{ id: tickerId, allocation: amount }]);
+                      }
+                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                      setPendingTicker(null);
+                      setShowAddTicker(false);
+                      setTickerSearch("");
+                      setAddTickerAssetKey(null);
+                    }}
+                  >
+                    <Text style={styles.saveBtnText}>Confirm</Text>
+                  </Pressable>
+                </View>
+              </>
+            )}
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ── Add / Edit Custom Entry Modal ────────────────────────────────── */}
@@ -821,84 +948,173 @@ export default function InvestScreen() {
                 </>
               )}
 
-              <Text style={styles.fieldLabel}>Ticker Allocations</Text>
-              <View style={styles.schedTickerSearchWrap}>
-                <Feather name="search" size={14} color={Colors.light.gray300} />
-                <TextInput
-                  style={styles.schedTickerSearchInput}
-                  value={schedTickerSearch}
-                  onChangeText={setSchedTickerSearch}
-                  placeholder="Search all tickers..."
-                  placeholderTextColor={Colors.light.gray300}
-                />
-                {schedTickerSearch.length > 0 && (
-                  <Pressable onPress={() => setSchedTickerSearch("")}>
-                    <Ionicons name="close-circle" size={16} color={Colors.light.gray300} />
-                  </Pressable>
-                )}
+              <View style={styles.schedModeRow}>
+                <Pressable
+                  style={[styles.schedModeChip, !schedUseCycle && styles.schedModeChipActive]}
+                  onPress={() => setSchedUseCycle(false)}
+                >
+                  <Text style={[styles.schedModeChipText, !schedUseCycle && styles.schedModeChipTextActive]}>Standard</Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.schedModeChip, schedUseCycle && styles.schedModeChipActive]}
+                  onPress={() => setSchedUseCycle(true)}
+                >
+                  <Ionicons name="repeat" size={14} color={schedUseCycle ? Colors.light.tintDark : Colors.light.textSecondary} />
+                  <Text style={[styles.schedModeChipText, schedUseCycle && styles.schedModeChipTextActive]}>Cycle</Text>
+                </Pressable>
               </View>
-              {schedTickerAllocs.length > 0 && (
-                <View style={styles.schedSelectedBadges}>
-                  {schedTickerAllocs.map((ta) => (
-                    <View key={ta.tickerId} style={styles.schedSelectedBadge}>
-                      <Text style={styles.schedSelectedBadgeText}>{ta.symbol}</Text>
-                      <Pressable onPress={() => toggleSchedTicker(ta.tickerId, ta.symbol)}>
-                        <Ionicons name="close" size={12} color={Colors.light.tintDark} />
+
+              {!schedUseCycle ? (
+                <>
+                  <Text style={styles.fieldLabel}>Ticker Allocations</Text>
+                  <View style={styles.schedTickerSearchWrap}>
+                    <Feather name="search" size={14} color={Colors.light.gray300} />
+                    <TextInput
+                      style={styles.schedTickerSearchInput}
+                      value={schedTickerSearch}
+                      onChangeText={setSchedTickerSearch}
+                      placeholder="Search all tickers..."
+                      placeholderTextColor={Colors.light.gray300}
+                    />
+                    {schedTickerSearch.length > 0 && (
+                      <Pressable onPress={() => setSchedTickerSearch("")}>
+                        <Ionicons name="close-circle" size={16} color={Colors.light.gray300} />
+                      </Pressable>
+                    )}
+                  </View>
+                  {schedTickerAllocs.length > 0 && (
+                    <View style={styles.schedSelectedBadges}>
+                      {schedTickerAllocs.map((ta) => (
+                        <View key={ta.tickerId} style={styles.schedSelectedBadge}>
+                          <Text style={styles.schedSelectedBadgeText}>{ta.symbol}</Text>
+                          <Pressable onPress={() => toggleSchedTicker(ta.tickerId, ta.symbol)}>
+                            <Ionicons name="close" size={12} color={Colors.light.tintDark} />
+                          </Pressable>
+                        </View>
+                      ))}
+                    </View>
+                  )}
+                  <View style={styles.schedTickerList}>
+                    {schedBrowseTickers.map((t) => {
+                      const alloc = schedTickerAllocs.find((a) => a.tickerId === t.id || a.symbol.toUpperCase() === t.symbol.toUpperCase());
+                      const isChecked = !!alloc;
+                      return (
+                        <View key={t.id} style={styles.schedTickerItem}>
+                          <Pressable style={styles.schedTickerCheck} onPress={() => toggleSchedTicker(t.id, t.symbol)}>
+                            <View style={[styles.checkbox, isChecked && styles.checkboxChecked]}>
+                              {isChecked && <Ionicons name="checkmark" size={14} color={Colors.light.white} />}
+                            </View>
+                            <View>
+                              <Text style={styles.schedTickerSymbol}>{t.symbol}</Text>
+                              <Text style={styles.schedTickerName}>{t.name}</Text>
+                            </View>
+                          </Pressable>
+                          {isChecked && (
+                            <View style={styles.schedTickerInputRow}>
+                              <Pressable style={styles.modeToggle} onPress={() => toggleSchedTickerMode(t.id)}>
+                                <Text style={styles.modeToggleText}>{alloc!.mode === "fixed" ? curr : "%"}</Text>
+                              </Pressable>
+                              <TextInput
+                                style={styles.schedTickerInput}
+                                value={alloc!.value === 0 ? "" : alloc!.value.toString()}
+                                onChangeText={(v) => updateSchedTickerValue(t.id, v)}
+                                keyboardType="decimal-pad"
+                                placeholder="0"
+                                placeholderTextColor={Colors.light.gray300}
+                                selectTextOnFocus
+                              />
+                              {alloc!.mode === "fixed" && parseFloat(schedAmount) > 0 && alloc!.value > 0 && (
+                                <Text style={styles.schedTickerPctHint}>
+                                  {((alloc!.value / parseFloat(schedAmount)) * 100).toFixed(1)}%
+                                </Text>
+                              )}
+                            </View>
+                          )}
+                        </View>
+                      );
+                    })}
+                  </View>
+
+                  {schedTickerAllocTotal.exceeds && (
+                    <Text style={styles.schedAllocError}>
+                      Allocations exceed total ({curr}{schedTickerAllocTotal.fixedSum.toFixed(0)} fixed + {schedTickerAllocTotal.pctSum}% &gt; {curr}{schedTickerAllocTotal.totalAmount})
+                    </Text>
+                  )}
+                </>
+              ) : (
+                <>
+                  <Text style={styles.fieldLabel}>Cycle Steps</Text>
+                  <Text style={styles.cycleHintText}>
+                    Each step runs in sequence. After the last step, the cycle repeats from step 1.
+                  </Text>
+                  {schedCycleSteps.map((step, i) => (
+                    <View key={i} style={styles.cycleStepItem}>
+                      <View style={styles.cycleStepNumber}>
+                        <Text style={styles.cycleStepNumberText}>{i + 1}</Text>
+                      </View>
+                      <Text style={styles.cycleStepItemTicker}>{step.ticker}</Text>
+                      <Text style={styles.cycleStepItemAmount}>{curr}{step.amount.toLocaleString()}</Text>
+                      <Pressable onPress={() => {
+                        setSchedCycleSteps((prev) => prev.filter((_, idx) => idx !== i));
+                      }}>
+                        <Ionicons name="close-circle" size={20} color={Colors.light.danger} />
                       </Pressable>
                     </View>
                   ))}
-                </View>
-              )}
-              <View style={styles.schedTickerList}>
-                {schedBrowseTickers.map((t) => {
-                  const alloc = schedTickerAllocs.find((a) => a.tickerId === t.id || a.symbol.toUpperCase() === t.symbol.toUpperCase());
-                  const isChecked = !!alloc;
-                  return (
-                    <View key={t.id} style={styles.schedTickerItem}>
-                      <Pressable style={styles.schedTickerCheck} onPress={() => toggleSchedTicker(t.id, t.symbol)}>
-                        <View style={[styles.checkbox, isChecked && styles.checkboxChecked]}>
-                          {isChecked && <Ionicons name="checkmark" size={14} color={Colors.light.white} />}
-                        </View>
-                        <View>
-                          <Text style={styles.schedTickerSymbol}>{t.symbol}</Text>
-                          <Text style={styles.schedTickerName}>{t.name}</Text>
-                        </View>
-                      </Pressable>
-                      {isChecked && (
-                        <View style={styles.schedTickerInputRow}>
-                          <Pressable style={styles.modeToggle} onPress={() => toggleSchedTickerMode(t.id)}>
-                            <Text style={styles.modeToggleText}>{alloc!.mode === "fixed" ? curr : "%"}</Text>
-                          </Pressable>
-                          <TextInput
-                            style={styles.schedTickerInput}
-                            value={alloc!.value === 0 ? "" : alloc!.value.toString()}
-                            onChangeText={(v) => updateSchedTickerValue(t.id, v)}
-                            keyboardType="decimal-pad"
-                            placeholder="0"
-                            placeholderTextColor={Colors.light.gray300}
-                            selectTextOnFocus
-                          />
-                          {alloc!.mode === "fixed" && parseFloat(schedAmount) > 0 && alloc!.value > 0 && (
-                            <Text style={styles.schedTickerPctHint}>
-                              {((alloc!.value / parseFloat(schedAmount)) * 100).toFixed(1)}%
-                            </Text>
-                          )}
-                        </View>
-                      )}
+                  <View style={styles.addCycleStepRow}>
+                    <TextInput
+                      style={styles.cycleStepTickerInput}
+                      value={cycleStepTicker}
+                      onChangeText={(v) => setCycleStepTicker(v.toUpperCase())}
+                      placeholder="Ticker"
+                      placeholderTextColor={Colors.light.gray300}
+                    />
+                    <View style={styles.cycleStepAmountWrap}>
+                      <Text style={styles.amountCurr}>{curr}</Text>
+                      <TextInput
+                        style={styles.cycleStepAmountInput}
+                        value={cycleStepAmount}
+                        onChangeText={(v) => setCycleStepAmount(v.replace(/[^0-9.]/g, ""))}
+                        placeholder="0"
+                        placeholderTextColor={Colors.light.gray300}
+                        keyboardType="decimal-pad"
+                      />
                     </View>
-                  );
-                })}
-              </View>
-
-              {schedTickerAllocTotal.exceeds && (
-                <Text style={styles.schedAllocError}>
-                  Allocations exceed total ({curr}{schedTickerAllocTotal.fixedSum.toFixed(0)} fixed + {schedTickerAllocTotal.pctSum}% &gt; {curr}{schedTickerAllocTotal.totalAmount})
-                </Text>
+                    <Pressable
+                      style={[styles.addCycleStepBtn, (!cycleStepTicker.trim() || !(parseFloat(cycleStepAmount) > 0)) && styles.saveBtnDisabled]}
+                      disabled={!cycleStepTicker.trim() || !(parseFloat(cycleStepAmount) > 0)}
+                      onPress={() => {
+                        const amt = parseFloat(cycleStepAmount) || 0;
+                        if (cycleStepTicker.trim() && amt > 0) {
+                          setSchedCycleSteps((prev) => [...prev, { ticker: cycleStepTicker.trim(), amount: amt }]);
+                          setCycleStepTicker("");
+                          setCycleStepAmount("");
+                        }
+                      }}
+                    >
+                      <Ionicons name="add" size={20} color={Colors.light.white} />
+                    </Pressable>
+                  </View>
+                  {schedCycleSteps.length > 0 && (
+                    <Text style={styles.cycleTotalText}>
+                      Cycle total: {curr}{schedCycleSteps.reduce((s, step) => s + step.amount, 0).toLocaleString()} over {schedCycleSteps.length} step{schedCycleSteps.length !== 1 ? "s" : ""}
+                    </Text>
+                  )}
+                </>
               )}
 
               <Pressable
-                style={[styles.saveBtn, (!(parseFloat(schedAmount) > 0) || schedTickerAllocTotal.exceeds) && styles.saveBtnDisabled]}
-                disabled={!(parseFloat(schedAmount) > 0) || schedTickerAllocTotal.exceeds}
+                style={[
+                  styles.saveBtn,
+                  (schedUseCycle
+                    ? schedCycleSteps.length === 0
+                    : (!(parseFloat(schedAmount) > 0) || schedTickerAllocTotal.exceeds)
+                  ) && styles.saveBtnDisabled
+                ]}
+                disabled={schedUseCycle
+                  ? schedCycleSteps.length === 0
+                  : (!(parseFloat(schedAmount) > 0) || schedTickerAllocTotal.exceeds)
+                }
                 onPress={handleSaveSchedule}
               >
                 <Text style={styles.saveBtnText}>{editingScheduleId ? "Update Schedule" : "Create Schedule"}</Text>
@@ -1182,6 +1398,9 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   schedTickerBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
@@ -1708,4 +1927,189 @@ const styles = StyleSheet.create({
   },
   logVarianceOver: { color: Colors.light.accent },
   logVarianceUnder: { color: Colors.light.tint },
+  contextBadge: {
+    backgroundColor: Colors.light.emeraldMuted,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginBottom: 10,
+    alignSelf: "flex-start",
+  },
+  contextBadgeText: {
+    fontSize: 12,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.tintDark,
+  },
+  customTickerBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    marginTop: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.light.tint,
+    borderStyle: "dashed",
+  },
+  customTickerBtnText: {
+    fontSize: 14,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.tint,
+  },
+  pendingTickerInfo: {
+    alignItems: "center",
+    paddingVertical: 16,
+    gap: 4,
+  },
+  pendingTickerSymbol: {
+    fontSize: 24,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.text,
+  },
+  pendingTickerName: {
+    fontSize: 14,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+  },
+  pendingTickerActions: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 20,
+  },
+  pendingCancelBtn: {
+    flex: 1,
+    height: 52,
+    borderRadius: 14,
+    backgroundColor: Colors.light.inputBg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  pendingCancelText: {
+    fontSize: 16,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.textSecondary,
+  },
+  schedModeRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 16,
+    marginTop: 12,
+  },
+  schedModeChip: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: Colors.light.inputBg,
+  },
+  schedModeChipActive: {
+    backgroundColor: Colors.light.emeraldMuted,
+    borderWidth: 1,
+    borderColor: Colors.light.tint,
+  },
+  schedModeChipText: {
+    fontSize: 14,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.textSecondary,
+  },
+  schedModeChipTextActive: {
+    color: Colors.light.tintDark,
+    fontFamily: "DMSans_600SemiBold",
+  },
+  cycleHintText: {
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    marginBottom: 12,
+    lineHeight: 18,
+  },
+  cycleStepItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    backgroundColor: Colors.light.card,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: Colors.light.cardBorder,
+    marginBottom: 6,
+  },
+  cycleStepNumber: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: Colors.light.tint,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cycleStepNumberText: {
+    fontSize: 12,
+    fontFamily: "DMSans_700Bold",
+    color: Colors.light.white,
+  },
+  cycleStepItemTicker: {
+    flex: 1,
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  cycleStepItemAmount: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+    marginRight: 4,
+  },
+  addCycleStepRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 8,
+  },
+  cycleStepTickerInput: {
+    flex: 1,
+    height: 44,
+    borderRadius: 10,
+    backgroundColor: Colors.light.inputBg,
+    paddingHorizontal: 12,
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+  },
+  cycleStepAmountWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    height: 44,
+    borderRadius: 10,
+    backgroundColor: Colors.light.inputBg,
+    paddingHorizontal: 10,
+    flex: 1,
+  },
+  cycleStepAmountInput: {
+    flex: 1,
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+    textAlign: "right" as const,
+  },
+  addCycleStepBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: Colors.light.tint,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cycleTotalText: {
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.tintDark,
+    textAlign: "center",
+    marginTop: 8,
+    marginBottom: 4,
+  },
 });
