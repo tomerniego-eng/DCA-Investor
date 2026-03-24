@@ -425,10 +425,10 @@ export default function InvestScreen() {
                 </View>
 
                 {isTickerValid ? (
-                  classTickers.length === 0 ? (
+                  classTickers.filter((t) => t.allocation > 0 || t.id === focusedTickerId).length === 0 ? (
                     <Text style={styles.classEmptyText}>No positions — tap + to add a ticker</Text>
                   ) : (
-                    classTickers.map((ticker) => (
+                    classTickers.filter((t) => t.allocation > 0 || t.id === focusedTickerId).map((ticker) => (
                       <View key={ticker.id} style={styles.positionRow}>
                         <View style={styles.positionInfo}>
                           <Text style={styles.tickerSymbol}>{ticker.symbol}</Text>
