@@ -617,10 +617,8 @@ export default function SettingsScreen() {
                 <ScrollView showsVerticalScrollIndicator={false}>
                   {assetClasses.map((c) => {
                     const key = c.key;
-                    const isDefault = DEFAULT_KEYS.includes(key);
-                    const holdingValue = actualHoldings[key] || 0;
-                    const canDelete = !isDefault && holdingValue === 0;
-                    const hasBalance = !isDefault && holdingValue > 0;
+                    const targetPct = editAlloc[key] ?? 0;
+                    const canDelete = targetPct === 0;
                     return (
                       <View key={key} style={styles.allocRow}>
                         <View style={styles.allocLabel}>
@@ -631,7 +629,7 @@ export default function SettingsScreen() {
                           <View style={styles.allocInputWrap}>
                             <TextInput
                               style={styles.allocInput}
-                              value={(editAlloc[key] ?? 0).toString()}
+                              value={targetPct.toString()}
                               onChangeText={(v) => {
                                 const num = parseInt(v) || 0;
                                 setEditAlloc((prev) => ({ ...prev, [key]: Math.min(num, 100) }));
@@ -641,19 +639,12 @@ export default function SettingsScreen() {
                             />
                             <Text style={styles.allocPercent}>%</Text>
                           </View>
-                          {canDelete && (
-                            <Pressable
-                              onPress={() => handleRemoveAssetClass(key)}
-                              style={styles.removeAssetBtn}
-                            >
-                              <Feather name="trash-2" size={14} color={Colors.light.danger} />
-                            </Pressable>
-                          )}
-                          {hasBalance && (
-                            <View style={[styles.removeAssetBtn, { opacity: 0.3 }]}>
-                              <Feather name="trash-2" size={14} color={Colors.light.gray300} />
-                            </View>
-                          )}
+                          <Pressable
+                            onPress={() => canDelete ? handleRemoveAssetClass(key) : undefined}
+                            style={[styles.removeAssetBtn, !canDelete && { opacity: 0.25 }]}
+                          >
+                            <Feather name="trash-2" size={14} color={canDelete ? Colors.light.danger : Colors.light.gray300} />
+                          </Pressable>
                         </View>
                       </View>
                     );
@@ -661,7 +652,7 @@ export default function SettingsScreen() {
                   <View style={styles.allocDeleteNote}>
                     <Feather name="info" size={12} color={Colors.light.textSecondary} />
                     <Text style={styles.allocDeleteNoteText}>
-                      Custom classes can only be removed when their holding value is zero.
+                      Set an asset class to 0% to remove it from your allocation.
                     </Text>
                   </View>
                   <Pressable
