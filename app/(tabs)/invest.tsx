@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from "react";
+import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -102,6 +102,20 @@ export default function InvestScreen() {
   // ─── Log confirm state ────────────────────────────────────────────────────
   const [logConfirmModal, setLogConfirmModal] = useState<{ scheduleId: string; targetAmount: number } | null>(null);
   const [logActualAmount, setLogActualAmount] = useState("");
+
+  // ─── Web keyboard viewport fix ──────────────────────────────────────────
+  const [keyboardOffset, setKeyboardOffset] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof window === "undefined") return;
+    const vv = (window as any).visualViewport;
+    if (!vv) return;
+    const handleResize = () => {
+      const diff = window.innerHeight - vv.height;
+      setKeyboardOffset(diff > 50 ? diff : 0);
+    };
+    vv.addEventListener("resize", handleResize);
+    return () => vv.removeEventListener("resize", handleResize);
+  }, []);
 
   // Sync ticker input strings when tickers update externally
   useEffect(() => {
@@ -384,10 +398,14 @@ export default function InvestScreen() {
                     style={styles.addPositionBtn}
                     onPress={() => {
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                      setAddTickerAssetKey(ac.key);
-                      setTickerSearch("");
-                      setSelectedExchange("ALL");
-                      setShowAddTicker(true);
+                      if (isTickerValid) {
+                        setAddTickerAssetKey(ac.key);
+                        setTickerSearch("");
+                        setSelectedExchange("ALL");
+                        setShowAddTicker(true);
+                      } else {
+                        openAddCustomEntry(ac.key);
+                      }
                     }}
                   >
                     <Ionicons name="add" size={16} color={Colors.light.tint} />
@@ -823,10 +841,13 @@ export default function InvestScreen() {
                     style={styles.saveBtn}
                     onPress={async () => {
                       const amount = parseFloat(pendingTickerAmount) || 0;
-                      const tickerId = await addTicker(pendingTicker.symbol, pendingTicker.name, pendingTicker.exchange !== "CUSTOM" ? pendingTicker.exchange : undefined);
-                      if (amount > 0 && tickerId) {
-                        await updateTickerAllocations([{ id: tickerId, allocation: amount }]);
-                      }
+                      await addTicker(
+                        pendingTicker.symbol,
+                        pendingTicker.name,
+                        pendingTicker.exchange !== "CUSTOM" ? pendingTicker.exchange : undefined,
+                        undefined,
+                        amount
+                      );
                       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                       setPendingTicker(null);
                       setShowAddTicker(false);
@@ -844,9 +865,14 @@ export default function InvestScreen() {
       </Modal>
 
       {/* ── Add / Edit Custom Entry Modal ────────────────────────────────── */}
-      <Modal visible={showAddCustomEntry} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalContainer, { paddingBottom: Platform.OS === "web" ? 34 : Math.max(insets.bottom, 16) }]}>
+      <Modal visible={showAddCustomEntry} animationType="fade" transparent>
+        <KeyboardAvoidingView
+          style={styles.logModalOverlay}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          keyboardVerticalOffset={0}
+        >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => { setShowAddCustomEntry(false); setEditingCustomEntry(null); }} />
+          <View style={[styles.logModalCard, keyboardOffset > 0 && { marginBottom: keyboardOffset }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>{editingCustomEntry ? "Edit Position" : "Add Position"}</Text>
               <Pressable onPress={() => { setShowAddCustomEntry(false); setEditingCustomEntry(null); }}>
@@ -885,7 +911,7 @@ export default function InvestScreen() {
               <Text style={styles.saveBtnText}>{editingCustomEntry ? "Save Changes" : "Add Position"}</Text>
             </Pressable>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* ── Add / Edit DCA Schedule Modal ────────────────────────────────── */}
@@ -1147,7 +1173,7 @@ export default function InvestScreen() {
           keyboardVerticalOffset={0}
         >
           <Pressable style={StyleSheet.absoluteFill} onPress={() => { setLogConfirmModal(null); setLogActualAmount(""); }} />
-          <View style={styles.logModalCard}>
+          <View style={[styles.logModalCard, keyboardOffset > 0 && { marginBottom: keyboardOffset }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Log Investment</Text>
               <Pressable onPress={() => { setLogConfirmModal(null); setLogActualAmount(""); }}>

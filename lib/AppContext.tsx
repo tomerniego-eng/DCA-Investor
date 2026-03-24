@@ -44,7 +44,7 @@ interface AppContextValue {
   allocation: AssetAllocation;
   setAllocation: (a: AssetAllocation) => Promise<void>;
   tickers: Ticker[];
-  addTicker: (symbol: string, name: string, exchange?: string, securityType?: SecurityType) => Promise<string>;
+  addTicker: (symbol: string, name: string, exchange?: string, securityType?: SecurityType, initialAllocation?: number) => Promise<string>;
   removeTicker: (id: string) => Promise<void>;
   updateTickerAllocations: (updates: { id: string; allocation: number }[]) => Promise<void>;
   dcaSchedules: DCASchedule[];
@@ -296,14 +296,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await AppStorage.setAllocation(a);
   }, []);
 
-  const addTicker = useCallback(async (symbol: string, name: string, exchange?: string, secType?: SecurityType): Promise<string> => {
+  const addTicker = useCallback(async (symbol: string, name: string, exchange?: string, secType?: SecurityType, initialAllocation?: number): Promise<string> => {
     const existing = tickers.find((t) => t.symbol.toUpperCase() === symbol.toUpperCase());
-    if (existing) return existing.id;
+    if (existing) {
+      if (initialAllocation !== undefined && initialAllocation > 0) {
+        const updated = tickers.map((t) => t.id === existing.id ? { ...t, allocation: initialAllocation } : t);
+        setTickersState(updated);
+        await AppStorage.setTickers(updated);
+      }
+      return existing.id;
+    }
     const newTicker: Ticker = {
       id: Crypto.randomUUID(),
       symbol: symbol.toUpperCase(),
       name,
-      allocation: 0,
+      allocation: initialAllocation || 0,
       securityType: secType || inferSecurityType(symbol, exchange || ""),
       exchange: exchange || undefined,
     };

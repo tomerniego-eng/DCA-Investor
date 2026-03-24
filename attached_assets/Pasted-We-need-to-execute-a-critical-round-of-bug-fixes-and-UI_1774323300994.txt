@@ -1,0 +1,22 @@
+We need to execute a critical round of bug fixes and UI cleanup, specifically focusing on universal asset class routing, state saving, dashboard cleanup, and the mobile keyboard issue. Please implement these fixes systematically:
+
+### FIX 1: Dashboard UI Cleanup (Dead Link Removal)
+On the main Dashboard/Home page, there is an informational card that says "Enter your current holdings for each asset class..." with a button labeled "Add Holdings ->" which previously routed to the Settings page.
+- DELETE this entire card/component from the Home page. The user now manages all holdings exclusively via the Investments page, so this routing is obsolete.
+
+### FIX 2: Universal Routing for Non-Ticker Asset Classes
+Currently, clicking "+" on non-ticker classes defaults to showing a Stock ETF search bar. We need universal, dynamic routing based on the asset class type.
+- Implement a strict boolean check for asset classes (e.g., `isTickerValid`). Ticker-valid classes include Stocks, Crypto, Commodities, etc. Non-ticker classes include Cash, HISA, Bonds, Real Estate, and any future custom classes.
+- IF `isTickerValid` is TRUE: Open the standard Ticker Search modal.
+- IF `isTickerValid` is FALSE: Completely bypass the Ticker Search modal. Clicking "+" must immediately open the "Add Position" modal (featuring the custom "Label" and "Amount" text inputs). 
+
+### FIX 3: Global State Saving (The "Confirm" Bug)
+When a user selects a ticker (e.g., VGT) or enters a custom asset, inputs an amount, and clicks "Confirm", the UI closes but the data is lost. It does not appear on the Investments page.
+- Wire up the `onConfirm` / `onSubmit` handler inside both the "Set Holding Amount" (for tickers) and "Add Position" (for custom assets) modals.
+- Ensure that clicking "Confirm" correctly dispatches the new position object (Name/Ticker + Amount) to the global portfolio state, so it immediately renders under the correct Asset Class list on the Investments page.
+
+### FIX 4: Dynamic Viewport Fix for Mobile Keyboard
+The mobile keyboard is obscuring the input fields on modals (like the "Log Activity" or "Add Position" modals). Standard CSS padding failed. We need a dynamic JavaScript solution.
+- Implement a React `useEffect` hook that leverages the `window.visualViewport` API. 
+- Add an event listener for `visualViewport.addEventListener('resize', ...)`.
+- When the keyboard opens and the viewport height shrinks, dynamically adjust the modal container. Either apply a `transform: translateY` to pull the modal up, or add dynamic `padding-bottom` equal to the keyboard height, ensuring both the input field AND the "Confirm" button remain fully visible inside the active viewport.
