@@ -110,7 +110,8 @@ export default function InvestScreen() {
   const [cycleStepDay, setCycleStepDay] = useState<number | null>(null);
 
   // ─── Edit mode ───────────────────────────────────────────────────────────
-  const [editMode, setEditMode] = useState(false);
+  const [portfolioEditMode, setPortfolioEditMode] = useState(false);
+  const [activityEditMode, setActivityEditMode] = useState(false);
 
   // ─── Success animation ──────────────────────────────────────────────────
   const [showSuccess, setShowSuccess] = useState(false);
@@ -356,13 +357,6 @@ export default function InvestScreen() {
     setShowAddCustomEntry(true);
   };
 
-  const openEditCustomEntry = (entry: CustomEntry) => {
-    setCustomEntryAssetKey(entry.assetKey);
-    setCustomEntryLabel(entry.label);
-    setCustomEntryAmount(entry.amount.toString());
-    setEditingCustomEntry(entry);
-    setShowAddCustomEntry(true);
-  };
 
   const handleSaveCustomEntry = async () => {
     const amount = parseFloat(customEntryAmount) || 0;
@@ -405,10 +399,10 @@ export default function InvestScreen() {
               <Text style={styles.totalBadgeText}>{curr}{totalHoldings.toLocaleString()}</Text>
             </View>
             <Pressable
-              style={[styles.editToggle, editMode && styles.editToggleActive]}
-              onPress={() => setEditMode((p) => !p)}
+              style={[styles.editToggle, portfolioEditMode && styles.editToggleActive]}
+              onPress={() => setPortfolioEditMode((p) => !p)}
             >
-              <Feather name={editMode ? "check" : "edit-2"} size={13} color={editMode ? Colors.light.white : Colors.light.gray400} />
+              <Feather name={portfolioEditMode ? "check" : "edit-2"} size={13} color={portfolioEditMode ? Colors.light.white : Colors.light.gray400} />
             </Pressable>
           </View>
 
@@ -427,15 +421,18 @@ export default function InvestScreen() {
                   <Text style={styles.assetClassTotal}>
                     {curr}{classTotal.toLocaleString()}
                   </Text>
-                  {editMode && (allocation[ac.key] ?? 0) === 0 && (
+                  {portfolioEditMode && (allocation[ac.key] ?? 0) === 0 && (
                     <Pressable
                       style={styles.deleteClassBtn}
                       onPress={() => {
                         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                        removeAssetClass(ac.key);
+                        Alert.alert("Remove Asset Class", `Remove "${ac.label}" from your portfolio?`, [
+                          { text: "Cancel", style: "cancel" },
+                          { text: "Remove", style: "destructive", onPress: () => removeAssetClass(ac.key) },
+                        ]);
                       }}
                     >
-                      <Feather name="minus-circle" size={16} color={Colors.light.danger} />
+                      <Text style={styles.deleteText}>Remove</Text>
                     </Pressable>
                   )}
                   <Pressable
@@ -500,8 +497,9 @@ export default function InvestScreen() {
                               selectTextOnFocus
                             />
                           </View>
-                          {editMode && (
+                          {portfolioEditMode && (
                             <Pressable
+                              style={styles.deleteBtn}
                               onPress={() => {
                                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                                 Alert.alert(
@@ -518,7 +516,7 @@ export default function InvestScreen() {
                                 );
                               }}
                             >
-                              <Feather name="minus-circle" size={16} color={Colors.light.danger} />
+                              <Text style={styles.deleteText}>Delete</Text>
                             </Pressable>
                           )}
                         </View>
@@ -531,19 +529,29 @@ export default function InvestScreen() {
                   ) : (
                     classEntries.map((entry) => (
                       <View key={entry.id} style={styles.positionRow}>
-                        <Pressable
-                          style={styles.positionInfo}
-                          onPress={() => {
-                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                            openEditCustomEntry(entry);
-                          }}
-                        >
+                        <View style={styles.positionInfo}>
                           <Text style={styles.tickerSymbol}>{entry.label}</Text>
-                          <Text style={styles.tickerName}>Tap to edit</Text>
-                        </Pressable>
+                        </View>
                         <View style={styles.positionRight}>
-                          <Text style={styles.entryAmount}>{curr}{entry.amount.toLocaleString()}</Text>
-                          {editMode && <Pressable
+                          <View style={styles.allocInputWrap}>
+                            <Text style={styles.allocCurr}>{curr}</Text>
+                            <TextInput
+                              style={styles.allocInput}
+                              defaultValue={entry.amount.toString()}
+                              onEndEditing={(e) => {
+                                const val = parseFloat(e.nativeEvent.text) || 0;
+                                if (val !== entry.amount) {
+                                  updateCustomEntry(entry.id, entry.label, val);
+                                }
+                              }}
+                              keyboardType="decimal-pad"
+                              placeholder="0"
+                              placeholderTextColor={Colors.light.gray300}
+                              selectTextOnFocus
+                            />
+                          </View>
+                          {portfolioEditMode && <Pressable
+                            style={styles.deleteBtn}
                             onPress={() => {
                               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                               Alert.alert(
@@ -560,7 +568,7 @@ export default function InvestScreen() {
                               );
                             }}
                           >
-                            <Feather name="minus-circle" size={16} color={Colors.light.danger} />
+                            <Text style={styles.deleteText}>Delete</Text>
                           </Pressable>}
                         </View>
                       </View>
@@ -599,12 +607,10 @@ export default function InvestScreen() {
               const statusColor = stepStatus?.status === "due_today" ? Colors.light.tint
                 : stepStatus?.status === "grace_period" ? Colors.light.accent
                 : stepStatus?.status === "failed" ? Colors.light.danger
-                : stepStatus?.status === "completed" ? Colors.light.successGreen
                 : null;
               const statusLabel = stepStatus?.status === "due_today" ? "Due Today"
                 : stepStatus?.status === "grace_period" ? `${stepStatus.graceRemaining}d left`
                 : stepStatus?.status === "failed" ? "Missed"
-                : stepStatus?.status === "completed" ? "Done"
                 : null;
               return (
               <View key={schedule.id} style={[styles.scheduleCard, statusColor && { borderLeftWidth: 3, borderLeftColor: statusColor }]}>
@@ -682,7 +688,8 @@ export default function InvestScreen() {
                     <Ionicons name="checkmark-circle" size={16} color={schedule.active ? Colors.light.tint : Colors.light.gray300} />
                     <Text style={[styles.logBtnText, !schedule.active && styles.logBtnTextDisabled]}>Log to Activity</Text>
                   </Pressable>
-                  {editMode && <Pressable
+                  {portfolioEditMode && <Pressable
+                    style={styles.deleteBtn}
                     onPress={() => {
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                       Alert.alert(
@@ -695,7 +702,7 @@ export default function InvestScreen() {
                       );
                     }}
                   >
-                    <Feather name="minus-circle" size={16} color={Colors.light.danger} />
+                    <Text style={styles.deleteText}>Delete</Text>
                   </Pressable>}
                 </View>
               </View>
@@ -705,7 +712,17 @@ export default function InvestScreen() {
 
         {/* ── Recent Activity ────────────────────────────────────────────── */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Recent Activity</Text>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Recent Activity</Text>
+            {investmentLog.length > 0 && (
+              <Pressable
+                style={[styles.editToggle, activityEditMode && styles.editToggleActive]}
+                onPress={() => setActivityEditMode((p) => !p)}
+              >
+                <Feather name={activityEditMode ? "check" : "edit-2"} size={13} color={activityEditMode ? Colors.light.white : Colors.light.gray400} />
+              </Pressable>
+            )}
+          </View>
           {investmentLog.length === 0 ? (
             <View style={styles.emptyState}>
               <Feather name="file-text" size={32} color={Colors.light.gray300} />
@@ -730,29 +747,31 @@ export default function InvestScreen() {
                     <Text key={i} style={styles.logTickerText}>{t.symbol}</Text>
                   ))}
                 </View>
-                <Pressable
-                  onPress={() => {
-                    Alert.alert(
-                      "Remove Investment",
-                      "Would you like to reverse this investment and reduce the corresponding ticker amounts?",
-                      [
-                        { text: "Cancel", style: "cancel" },
-                        {
-                          text: "Reverse & Remove",
-                          style: "destructive",
-                          onPress: () => {
-                            reverseDCAInvestment(entry.id);
-                            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                {activityEditMode && (
+                  <Pressable
+                    style={styles.deleteBtn}
+                    onPress={() => {
+                      Alert.alert(
+                        "Remove Investment",
+                        "Would you like to reverse this investment and reduce the corresponding ticker amounts?",
+                        [
+                          { text: "Cancel", style: "cancel" },
+                          {
+                            text: "Reverse & Remove",
+                            style: "destructive",
+                            onPress: () => {
+                              reverseDCAInvestment(entry.id);
+                              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                            },
                           },
-                        },
-                        { text: "Remove Log Only", onPress: () => removeInvestmentLog(entry.id) },
-                      ]
-                    );
-                  }}
-                  style={[styles.logDeleteBtn, { display: editMode ? "flex" : "none" }]}
-                >
-                  <Feather name="minus-circle" size={14} color={Colors.light.danger} />
-                </Pressable>
+                          { text: "Remove Log Only", onPress: () => removeInvestmentLog(entry.id) },
+                        ]
+                      );
+                    }}
+                  >
+                    <Text style={styles.deleteText}>Delete</Text>
+                  </Pressable>
+                )}
                 {entry.status === "pending" && (
                   <View style={styles.logActions}>
                     <Pressable onPress={() => { updateInvestmentLog(entry.id, { status: "completed" }); Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); }}>
@@ -1715,10 +1734,6 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     overflow: "hidden",
   },
-  logDeleteBtn: {
-    padding: 4,
-    marginLeft: 8,
-  },
   logActions: {
     flexDirection: "row",
     gap: 8,
@@ -2481,6 +2496,17 @@ const styles = StyleSheet.create({
   },
   editToggleActive: {
     backgroundColor: Colors.light.tint,
+  },
+  deleteBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    backgroundColor: "rgba(255,59,48,0.08)",
+  },
+  deleteText: {
+    fontSize: 12,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.danger,
   },
   successOverlay: {
     ...StyleSheet.absoluteFillObject,

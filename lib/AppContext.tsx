@@ -516,6 +516,56 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await AppStorage.setDCAStreak(newStreak);
   }, [tickers, dcaSchedules, investmentLog, dcaLedger, dcaStreak]);
 
+  const recalculateStreak = useCallback(async (remainingLog: InvestmentLogEntry[], remainingLedger: DCALedgerEntry[]) => {
+    const completedLogs = remainingLog.filter((e) => e.status === "completed");
+    const completedCount = completedLogs.length;
+
+    const sortedDates = completedLogs
+      .map((e) => e.date.split("T")[0])
+      .filter((d, i, arr) => arr.indexOf(d) === i)
+      .sort()
+      .reverse();
+
+    let currentStreak = 0;
+    if (sortedDates.length > 0) {
+      currentStreak = 1;
+      for (let i = 1; i < sortedDates.length; i++) {
+        const prev = new Date(sortedDates[i - 1]);
+        const curr = new Date(sortedDates[i]);
+        const diffDays = Math.floor((prev.getTime() - curr.getTime()) / 86400000);
+        if (diffDays <= 14) {
+          currentStreak++;
+        } else {
+          break;
+        }
+      }
+    }
+
+    let longestStreak = currentStreak;
+    let tempStreak = 1;
+    for (let i = 1; i < sortedDates.length; i++) {
+      const prev = new Date(sortedDates[i - 1]);
+      const curr = new Date(sortedDates[i]);
+      const diffDays = Math.floor((prev.getTime() - curr.getTime()) / 86400000);
+      if (diffDays <= 14) {
+        tempStreak++;
+      } else {
+        tempStreak = 1;
+      }
+      longestStreak = Math.max(longestStreak, tempStreak);
+    }
+    longestStreak = Math.max(longestStreak, dcaStreak.longestStreak > completedCount ? completedCount : dcaStreak.longestStreak, currentStreak);
+
+    const updatedStreak: DCAStreak = {
+      completedCount,
+      currentStreak,
+      longestStreak,
+      lastCompletedDate: sortedDates[0] || undefined,
+    };
+    setDCAStreakState(updatedStreak);
+    await AppStorage.setDCAStreak(updatedStreak);
+  }, [dcaStreak.longestStreak]);
+
   const reverseDCAInvestment = useCallback(async (entryId: string) => {
     const entry = investmentLog.find((e) => e.id === entryId);
     if (!entry) return;
@@ -539,23 +589,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const ledgerIdx = dcaLedger.findIndex((le) =>
       le.amount === entry.amount && le.date.split("T")[0] === entry.date.split("T")[0]
     );
+    let updatedLedger = dcaLedger;
     if (ledgerIdx >= 0) {
-      const updatedLedger = [...dcaLedger];
+      updatedLedger = [...dcaLedger];
       updatedLedger.splice(ledgerIdx, 1);
       setDCALedgerState(updatedLedger);
       await AppStorage.setDCALedger(updatedLedger);
     }
 
-    const newCount = Math.max(0, dcaStreak.completedCount - 1);
-    const newCurrent = Math.max(0, dcaStreak.currentStreak - 1);
-    const updatedStreak: DCAStreak = {
-      completedCount: newCount,
-      currentStreak: newCurrent,
-      longestStreak: dcaStreak.longestStreak,
-    };
-    setDCAStreakState(updatedStreak);
-    await AppStorage.setDCAStreak(updatedStreak);
-  }, [tickers, investmentLog, dcaLedger, dcaStreak]);
+    await recalculateStreak(updatedLog, updatedLedger);
+  }, [tickers, investmentLog, dcaLedger, recalculateStreak]);
 
   const addInvestmentLog = useCallback(async (entry: Omit<InvestmentLogEntry, "id">) => {
     const newEntry: InvestmentLogEntry = { ...entry, id: Crypto.randomUUID() };
@@ -571,10 +614,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [investmentLog]);
 
   const removeInvestmentLog = useCallback(async (id: string) => {
+    const entry = investmentLog.find((e) => e.id === id);
     const updated = investmentLog.filter((e) => e.id !== id);
     setInvestmentLogState(updated);
     await AppStorage.setInvestmentLog(updated);
-  }, [investmentLog]);
+
+    if (entry) {
+      const ledgerIdx = dcaLedger.findIndex((le) =>
+        le.amount === entry.amount && le.date.split("T")[0] === entry.date.split("T")[0]
+      );
+      let updatedLedger = dcaLedger;
+      if (ledgerIdx >= 0) {
+        updatedLedger = [...dcaLedger];
+        updatedLedger.splice(ledgerIdx, 1);
+        setDCALedgerState(updatedLedger);
+        await AppStorage.setDCALedger(updatedLedger);
+      }
+      await recalculateStreak(updated, updatedLedger);
+    }
+  }, [investmentLog, dcaLedger, recalculateStreak]);
 
   const addSpendingLog = useCallback(async (entry: Omit<SpendingLogEntry, "id">) => {
     const newEntry: SpendingLogEntry = { ...entry, id: Crypto.randomUUID() };

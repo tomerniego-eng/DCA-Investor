@@ -1,0 +1,59 @@
+It is incredibly frustrating when the AI agent just selectively ignores half of a detailed prompt. I watched the screen recording closely, and you are spot on—it implemented a couple of the flashy things (like that green checkmark animation when you log an investment, and it did remove the abacus icon), but it completely dropped the ball on the core UI structural changes and the complex state logic.
+
+Here is a breakdown of exactly what it missed or messed up based on your video:
+
+The Edit Button is Still Linked: Clicking the main pencil icon still triggers edit mode for both the Portfolio assets and the Recent Activity logs simultaneously. It ignored the instruction to separate them.
+
+Inline Editing Failed: There is still no inline text box for HISA or other non-stock assets.
+
+Destructive Red Icons Remained: It kept the ugly red minus signs instead of moving to a cleaner swipe-to-delete or modern edit state.
+
+Rebalancing Table Ignored: The table still just says "+/- Overweight/Underweight" instead of the clear, actionable "Buy $X" / "Sell $Y" directives we asked for.
+
+The "Done" Tag Bug: Next to the A$3,000 DCA schedule, there's a weird green "Done" pill sitting there statically. It looks like a hardcoded visual bug or a broken state indicator.
+
+Deletion & Streak Logic is Broken: When you deleted the investment using "Reverse & Remove", the "Total Invested" updated to $0, but the Current Streak and Longest Streak completely failed to recalculate. They stayed stuck.
+
+We need to feed the agent a highly structured, authoritative prompt that forces it to handle these exact state changes and UI fixes without getting distracted. We also need to explicitly define for it what "Reverse & Remove" vs. "Remove Log Only" actually means for the app's database.
+
+Here is the master prompt. Copy and paste this directly:
+
+Copy and Paste this into Replit:
+CRITICAL CONTEXT: In previous prompts, several major UI and state-logic instructions were ignored. Please review the following instructions carefully and execute ALL of them. Do not skip any steps.
+
+Part 1: Fix Broken Deletion Logic & Streak Recalculation
+Currently, when a user deletes a logged investment from "Recent Activity", the Streak counters (Current and Longest) on the Insights and Folio pages fail to update. Implement the following strict logic for the deletion modal:
+
+Action "Reverse & Remove": 1. Deduct the logged amount from the corresponding asset's total balance in the Portfolio.
+2. Delete the log from Recent Activity.
+3. CRITICAL: Recalculate the Current Streak, Longest Streak, and Total Invested parameters based ONLY on the remaining valid logs. If the most recent log was deleted, the Current Streak must drop accordingly.
+
+Action "Remove Log Only":
+
+Do NOT touch the asset's total balance in the Portfolio.
+
+Delete the log from Recent Activity.
+
+CRITICAL: Recalculate the Current Streak, Longest Streak, and Total Invested parameters based ONLY on the remaining valid logs.
+
+Part 2: Split the Edit States
+
+The Bug: Currently, clicking the global edit pencil icon triggers the delete state for BOTH the Portfolio Holdings and the Recent Activity logs simultaneously.
+
+The Fix: Separate these completely. Add a dedicated edit icon (or edit toggle) strictly for the "Portfolio" section, and a separate one strictly for the "Recent Activity" section.
+
+Part 3: Inline Editing for ALL Asset Classes
+
+The Bug: Currently, only stock tickers have an inline text input box for quick editing of amounts. HISA and custom assets require tapping into a new screen or deleting/re-adding.
+
+The Fix: Implement an inline text input box for HISA and ALL other asset classes, matching the exact UI and functionality currently present for Stocks. The user must be able to tap the number and type a new amount directly from the main Investments page.
+
+Part 4: UI Overhaul & Bug Fixes
+
+The "Done" Tag Bug: On the Investments page, under DCA Schedules, there is a green "Done" tag permanently sitting next to the scheduled amount (e.g., A$3,000). Remove this hardcoded tag. It should only appear if explicitly tied to the new "Due Today / Grace Period" logic states.
+
+Remove Red Destructive Icons: When in "Edit" mode, remove the exposed red minus/trash icons. Replace them with standard, clean UI (e.g., a simple "Delete" text button, or a standard swipe-left-to-delete gesture).
+
+Rebalancing Table Redesign: Update the "Current vs Target" rebalancing UI. Remove the "+/- Overweight/Underweight" text. Replace it with explicit, color-coded directives. If an asset is under target, display "Buy $X" (in green). If over target, display "Sell $Y" (in red or orange).
+
+Navigation Fix: Transpose the "Insights" and "Budget" tabs so they swap positions in the main app navigation flow.

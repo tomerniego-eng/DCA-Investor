@@ -276,21 +276,18 @@ export default function DashboardScreen() {
                     currency={curr}
                     totalHoldings={totalHoldings}
                   />
-                  <View style={styles.rebalanceRow}>
-                    <Text style={styles.rebalanceLabel}>Rebalance:</Text>
-                    <Text style={[
-                      styles.rebalanceAmount,
-                      dollarDev > 0
-                        ? { color: Colors.light.danger }
-                        : dollarDev < 0
-                          ? { color: Colors.light.tintDark }
-                          : { color: Colors.light.textSecondary }
-                    ]}>
-                      {dollarDev >= 0 ? "+" : "-"}{formatCompact(absDev, curr)}
-                    </Text>
-                    {dollarDev > 0 && <Text style={styles.rebalanceHint}>overweight</Text>}
-                    {dollarDev < 0 && <Text style={[styles.rebalanceHint, { color: Colors.light.tintDark }]}>underweight</Text>}
-                  </View>
+                  {absDev > 0.5 && (
+                    <View style={styles.rebalanceRow}>
+                      <Text style={[
+                        styles.rebalanceDirective,
+                        dollarDev > 0
+                          ? { color: Colors.light.danger }
+                          : { color: Colors.light.tint }
+                      ]}>
+                        {dollarDev > 0 ? `Sell ${formatCompact(absDev, curr)}` : `Buy ${formatCompact(absDev, curr)}`}
+                      </Text>
+                    </View>
+                  )}
                 </View>
               );
             })}
@@ -581,20 +578,9 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     paddingLeft: 18,
   },
-  rebalanceLabel: {
-    fontSize: 11,
-    fontFamily: "DMSans_400Regular",
-    color: Colors.light.textSecondary,
-  },
-  rebalanceAmount: {
+  rebalanceDirective: {
     fontSize: 12,
     fontFamily: "DMSans_700Bold",
-  },
-  rebalanceHint: {
-    fontSize: 10,
-    fontFamily: "DMSans_400Regular",
-    color: Colors.light.danger,
-    opacity: 0.8,
   },
   nextDcaCard: {
     backgroundColor: Colors.light.navy,
