@@ -21,6 +21,7 @@ import {
   DCATickerAllocation,
   CycleStep,
 } from "@/lib/storage";
+import { getScheduleStatus, ScheduleStatusResult } from "@/lib/scheduleStatus";
 
 const FREQ_LABELS: Record<DCAFrequency, string> = {
   daily: "Daily",
@@ -97,6 +98,7 @@ export default function DashboardScreen() {
     budgetConfig,
     targetAllocationsEnabled,
     dcaStreak,
+    dcaLedger,
   } = useApp();
 
   const ringSegments = useMemo(() => {
@@ -115,20 +117,42 @@ export default function DashboardScreen() {
     return result;
   }, [actualHoldings, totalHoldings, assetClasses]);
 
+  const scheduleStatuses = useMemo(() => {
+    const map: Record<string, ScheduleStatusResult> = {};
+    dcaSchedules.filter((s) => s.active).forEach((s) => {
+      map[s.id] = getScheduleStatus(s, dcaLedger);
+    });
+    return map;
+  }, [dcaSchedules, dcaLedger]);
+
   const nextSchedule = useMemo(() => {
     const active = dcaSchedules.filter((s) => s.active);
     if (active.length === 0) return null;
-    let nearest = active[0];
-    let nearestDate = getNextDCADate(nearest);
-    for (const s of active) {
-      const d = getNextDCADate(s);
-      if (d < nearestDate) {
-        nearest = s;
-        nearestDate = d;
-      }
-    }
-    return { schedule: nearest, date: nearestDate };
-  }, [dcaSchedules]);
+    const priorityOrder = { due_today: 0, grace_period: 1, pending: 2, completed: 3, failed: 4 };
+    const sorted = active
+      .map((s) => ({ schedule: s, statusResult: scheduleStatuses[s.id] }))
+      .filter((x) => x.statusResult)
+      .sort((a, b) => {
+        const pa = priorityOrder[a.statusResult.status] ?? 5;
+        const pb = priorityOrder[b.statusResult.status] ?? 5;
+        if (pa !== pb) return pa - pb;
+        return a.statusResult.dueDate.getTime() - b.statusResult.dueDate.getTime();
+      });
+    if (sorted.length === 0) return null;
+    const top = sorted[0];
+    const date = top.statusResult.status === "completed" || top.statusResult.status === "pending"
+      ? getNextDCADate(top.schedule)
+      : top.statusResult.dueDate;
+    return { schedule: top.schedule, date };
+  }, [dcaSchedules, scheduleStatuses]);
+
+  const hasGracePeriod = useMemo(() => {
+    return Object.values(scheduleStatuses).some((s) => s.status === "grace_period");
+  }, [scheduleStatuses]);
+
+  const hasDueToday = useMemo(() => {
+    return Object.values(scheduleStatuses).some((s) => s.status === "due_today");
+  }, [scheduleStatuses]);
 
   const completedThisMonth = useMemo(() => {
     const now = new Date();
@@ -178,15 +202,6 @@ export default function DashboardScreen() {
               {profile?.brokerages?.length ? `via ${profile.brokerages.join(", ")}` : "Investment Tracker"}
             </Text>
           </View>
-          <Pressable
-            style={styles.settingsBtn}
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              router.push("/(tabs)/settings");
-            }}
-          >
-            <Feather name="sliders" size={20} color={Colors.light.textSecondary} />
-          </Pressable>
         </View>
 
         <View style={styles.statsRow}>
@@ -202,9 +217,12 @@ export default function DashboardScreen() {
               {curr}{totalInvestedThisMonth.toLocaleString()}
             </Text>
           </View>
-          <View style={styles.statCard}>
-            <Text style={styles.statLabel}>Streak</Text>
-            <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{dcaStreak.currentStreak}</Text>
+          <View style={[styles.statCard, hasGracePeriod && styles.statCardWarning]}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              <Text style={styles.statLabel}>Streak</Text>
+              {hasGracePeriod && <Ionicons name="warning" size={12} color={Colors.light.accent} />}
+            </View>
+            <Text style={[styles.statValue, hasGracePeriod && { color: Colors.light.accent }]} numberOfLines={1} adjustsFontSizeToFit>{dcaStreak.currentStreak}</Text>
           </View>
         </View>
 
@@ -301,14 +319,50 @@ export default function DashboardScreen() {
           </View>
         )}
 
+        {hasDueToday && (
+          <View style={[styles.statusBanner, styles.statusBannerDue]}>
+            <Ionicons name="checkmark-circle" size={20} color={Colors.light.tint} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.statusBannerTitle}>Today is the day to invest!</Text>
+              <Text style={styles.statusBannerSub}>Stay on track with your DCA schedule.</Text>
+            </View>
+          </View>
+        )}
+
+        {hasGracePeriod && (() => {
+          const graceEntry = Object.values(scheduleStatuses).find((s) => s.status === "grace_period");
+          return (
+            <View style={[styles.statusBanner, styles.statusBannerGrace]}>
+              <Ionicons name="warning" size={20} color={Colors.light.accent} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.statusBannerTitle}>DCA Schedule Missed</Text>
+                <Text style={styles.statusBannerSub}>
+                  You have {graceEntry?.graceRemaining || 0} day{(graceEntry?.graceRemaining || 0) !== 1 ? "s" : ""} left to catch up and maintain your discipline.
+                </Text>
+              </View>
+            </View>
+          );
+        })()}
+
         {nextSchedule && (
           <View style={styles.nextDcaCard}>
             <View style={styles.nextDcaTop}>
-              <View style={styles.nextDcaIcon}>
-                <Ionicons name="calendar" size={20} color={Colors.light.tint} />
+              <View style={[styles.nextDcaIcon, 
+                scheduleStatuses[nextSchedule.schedule.id]?.status === "due_today" && { backgroundColor: Colors.light.emeraldMuted },
+                scheduleStatuses[nextSchedule.schedule.id]?.status === "grace_period" && { backgroundColor: Colors.light.goldMuted },
+              ]}>
+                <Ionicons name="calendar" size={20} color={
+                  scheduleStatuses[nextSchedule.schedule.id]?.status === "grace_period" ? Colors.light.accent :
+                  Colors.light.tint
+                } />
               </View>
               <View style={styles.nextDcaInfo}>
-                <Text style={styles.nextDcaLabel}>Next Investment</Text>
+                <Text style={styles.nextDcaLabel}>
+                  {scheduleStatuses[nextSchedule.schedule.id]?.status === "due_today" ? "Due Today" :
+                   scheduleStatuses[nextSchedule.schedule.id]?.status === "grace_period" ? "Overdue" :
+                   scheduleStatuses[nextSchedule.schedule.id]?.status === "completed" ? "Completed" :
+                   "Next Investment"}
+                </Text>
                 <Text style={styles.nextDcaDate}>
                   {formatDaysUntil(nextSchedule.date)} - {nextSchedule.date.toLocaleDateString()}
                 </Text>
@@ -692,5 +746,38 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
+  },
+  statCardWarning: {
+    borderColor: Colors.light.accent,
+    borderWidth: 1.5,
+  },
+  statusBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    borderRadius: 14,
+    padding: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+  },
+  statusBannerDue: {
+    backgroundColor: Colors.light.emeraldMuted,
+    borderColor: Colors.light.tint,
+  },
+  statusBannerGrace: {
+    backgroundColor: Colors.light.goldMuted,
+    borderColor: Colors.light.accent,
+  },
+  statusBannerTitle: {
+    fontSize: 14,
+    fontFamily: "DMSans_600SemiBold",
+    color: Colors.light.text,
+    marginBottom: 2,
+  },
+  statusBannerSub: {
+    fontSize: 12,
+    fontFamily: "DMSans_400Regular",
+    color: Colors.light.textSecondary,
+    lineHeight: 16,
   },
 });

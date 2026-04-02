@@ -1,0 +1,43 @@
+Context & Goal: I am initiating a major architectural and logic update to the application. This will transform the app from a passive tracker into an active discipline and accountability tool. Please execute the following sequence carefully to avoid breaking the existing state.
+
+Step 1: UI Cleanup - Remove Dashboard Settings Icon
+
+Remove the "abacus" button in the top right of the main dashboard. It is redundant. Ensure there is still an intuitive way to access the Settings page (e.g., a tab in the bottom navigation or a standard gear icon elsewhere, if not already present).
+
+Step 2: Database & State Architecture Update (Asynchronous Cycle DCAs)
+
+The Goal: Users need the ability to assign different investment days to different steps within a single Cycle DCA program. (e.g., Step 1: Buy IVV on the 1st of the month; Step 2: Buy VEU on the 15th of the month).
+
+Data Schema Change: Detach the "Day of Month/Week" selection from the global schedule level and move it down to the individual step level within the DCA Cycle setup.
+
+Edge Case Handling: Ensure the chron-job or date-checking logic evaluates the due date of the current active step rather than a single global schedule date.
+
+Step 3: The "Missed Investment" & Grace Period Logic Engine
+Implement a robust chronological tracking system to monitor if a user misses a scheduled investment date. Add the following logical states to any active DCA schedule step:
+
+State 1: Pending (Future).
+
+State 2: Due Today. * Action: Trigger an in-app notification/banner: "Today is the day to invest! Stay on track."
+
+State 3: Grace Period (Days 1 to 7 after Due Date).
+
+Trigger: The user failed to log the investment on the exact due date.
+
+Action: Trigger a warning message/banner: "DCA Schedule Missed. You have X days left to catch up and maintain your discipline."
+
+UI Edge Case (Streaks): During the Grace Period, the user's Streak in the Dashboard and Insights tabs is FROZEN, not broken. Display a warning icon (e.g., ⚠️ or a yellow/orange color state) next to the streak.
+
+State 4: Failed / Streak Broken (Day 8+ after Due Date).
+
+Trigger: The 7-day grace period expires without a logged investment.
+
+Action: The Streak counter is hard-reset to 0. The missed schedule step is marked as "Failed" in the history log, and the app automatically queues up the next step in the cycle/schedule to prevent the app from getting stuck in the past.
+
+State 5: Logged (Completed).
+
+Trigger: User logs the investment.
+
+Action: If logged during "Due Today" or "Grace Period," the streak increments/continues normally, the warning states clear, and the visual feedback loop (success animation) plays.
+
+Step 4: Global Review
+Review all connected components (Insights Tab, Dashboard widgets, Notification triggers) to ensure they listen to these new 5 chronological states correctly.

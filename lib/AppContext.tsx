@@ -28,6 +28,7 @@ import {
   computeTickerTotalsByAssetKey,
   TICKER_VALID_ASSET_KEYS,
 } from "./storage";
+import { checkAndHandleExpiredGracePeriods, getScheduleStatus } from "./scheduleStatus";
 import * as Crypto from "expo-crypto";
 
 interface AppContextValue {
@@ -208,6 +209,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (migratedEntries.length > 0) {
           setCustomEntriesState(migratedEntries);
           await AppStorage.setCustomEntries(migratedEntries);
+        }
+      }
+
+      const loadedLedger = dl || [];
+      const loadedStreak = dstr || DEFAULT_DCA_STREAK;
+      const { updatedSchedules: graceCheckedSchedules, failedScheduleIds, hasChanges: graceChanged } =
+        checkAndHandleExpiredGracePeriods(migratedSchedules, loadedLedger);
+      if (graceChanged) {
+        setDCASchedulesState(graceCheckedSchedules);
+        await AppStorage.setDCASchedules(graceCheckedSchedules);
+        if (failedScheduleIds.length > 0 && loadedStreak.currentStreak > 0) {
+          const resetStreak = { ...loadedStreak, currentStreak: 0 };
+          setDCAStreakState(resetStreak);
+          await AppStorage.setDCAStreak(resetStreak);
         }
       }
 

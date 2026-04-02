@@ -13,7 +13,9 @@ The application is built using Expo/React Native, leveraging Expo Router for fil
 
 Key architectural features include:
 - **Unified Asset Management:** A hybrid approach allows for both ticker-based and custom asset entries across all asset classes, ensuring flexibility for various investment types (stocks, crypto, HISA, etc.).
-- **DCA Cycle Engine:** Supports flexible DCA schedules with various frequencies (daily to annually) and allows for cycle-based investments with defined steps.
+- **DCA Cycle Engine:** Supports flexible DCA schedules with various frequencies (daily to annually) and allows for cycle-based investments with defined steps. Each cycle step can have its own `dayOfMonth`/`dayOfWeek` for async scheduling.
+- **Schedule Status Engine (`lib/scheduleStatus.ts`):** Computes 5 states for each schedule: `pending`, `due_today`, `grace_period`, `failed`, `completed`. Grace period is 7 days. On app load, `checkAndHandleExpiredGracePeriods()` auto-advances failed cycle steps and resets streaks. Non-cycle schedules also trigger streak reset on failure.
+- **Discipline UI:** Dashboard shows status banners (due today, grace period warnings), invest tab schedule cards display colored status badges, and insights tab shows frozen/broken streak indicators.
 - **State Separation:** Distinct tracking for investment contributions (DCA_Ledger), consistency (DCA_Streak), and market value (Market_Value) ensures accurate and isolated data management.
 - **Bottom-Up Data Architecture:** `actualHoldings` are derived from `tickers` and `CustomEntry` objects, establishing a single source of truth and eliminating manual reconciliation.
 - **Reconciliation System:** Features a configurable balance tolerance and a guided reconciliation flow for aligning actual holdings with target allocations.

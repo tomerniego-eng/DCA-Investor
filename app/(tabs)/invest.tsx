@@ -26,6 +26,7 @@ import {
   CycleStep,
   TICKER_VALID_ASSET_KEYS,
 } from "@/lib/storage";
+import { getScheduleStatus } from "@/lib/scheduleStatus";
 import { searchTickers, searchTickersForAssetClass, getAssetClassTickerCount, EXCHANGES, getExchangeTickerCount, TickerInfo } from "@/lib/tickers";
 
 const FREQ_OPTIONS: { label: string; value: DCAFrequency }[] = [
@@ -68,6 +69,7 @@ export default function InvestScreen() {
     removeCustomEntry,
     removeAssetClass,
     allocation,
+    dcaLedger,
   } = useApp();
 
   const curr = profile?.currency || "$";
@@ -105,6 +107,7 @@ export default function InvestScreen() {
   const [cycleStepTicker, setCycleStepTicker] = useState("");
   const [cycleDropdownOpen, setCycleDropdownOpen] = useState(false);
   const [cycleStepAmount, setCycleStepAmount] = useState("");
+  const [cycleStepDay, setCycleStepDay] = useState<number | null>(null);
 
   // ─── Edit mode ───────────────────────────────────────────────────────────
   const [editMode, setEditMode] = useState(false);
@@ -591,11 +594,30 @@ export default function InvestScreen() {
               <Text style={styles.emptyText}>No DCA schedules yet</Text>
             </View>
           ) : (
-            dcaSchedules.map((schedule) => (
-              <View key={schedule.id} style={styles.scheduleCard}>
+            dcaSchedules.map((schedule) => {
+              const stepStatus = schedule.active ? getScheduleStatus(schedule, dcaLedger) : null;
+              const statusColor = stepStatus?.status === "due_today" ? Colors.light.tint
+                : stepStatus?.status === "grace_period" ? Colors.light.accent
+                : stepStatus?.status === "failed" ? Colors.light.danger
+                : stepStatus?.status === "completed" ? Colors.light.successGreen
+                : null;
+              const statusLabel = stepStatus?.status === "due_today" ? "Due Today"
+                : stepStatus?.status === "grace_period" ? `${stepStatus.graceRemaining}d left`
+                : stepStatus?.status === "failed" ? "Missed"
+                : stepStatus?.status === "completed" ? "Done"
+                : null;
+              return (
+              <View key={schedule.id} style={[styles.scheduleCard, statusColor && { borderLeftWidth: 3, borderLeftColor: statusColor }]}>
                 <View style={styles.scheduleTop}>
                   <View style={styles.scheduleInfo}>
-                    <Text style={styles.scheduleAmount}>{curr}{schedule.amount.toLocaleString()}</Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <Text style={styles.scheduleAmount}>{curr}{schedule.amount.toLocaleString()}</Text>
+                      {statusLabel && (
+                        <View style={[styles.statusChip, { backgroundColor: statusColor + "1A" }]}>
+                          <Text style={[styles.statusChipText, { color: statusColor }]}>{statusLabel}</Text>
+                        </View>
+                      )}
+                    </View>
                     <Text style={styles.scheduleFreq}>
                       {FREQ_OPTIONS.find((f) => f.value === schedule.frequency)?.label}
                       {schedule.frequency === "daily"
@@ -634,6 +656,8 @@ export default function InvestScreen() {
                       ]}>
                         <Text style={styles.schedTickerBadgeText}>
                           {step.ticker} {curr}{step.amount}
+                          {step.dayOfWeek !== undefined ? ` · ${DAY_NAMES[step.dayOfWeek].slice(0, 3)}` : ""}
+                          {step.dayOfMonth !== undefined ? ` · ${step.dayOfMonth}${step.dayOfMonth === 1 ? "st" : step.dayOfMonth === 2 ? "nd" : step.dayOfMonth === 3 ? "rd" : "th"}` : ""}
                         </Text>
                       </View>
                     ))}
@@ -675,7 +699,7 @@ export default function InvestScreen() {
                   </Pressable>}
                 </View>
               </View>
-            ))
+            );})
           )}
         </View>
 
@@ -1206,21 +1230,71 @@ export default function InvestScreen() {
                         keyboardType="decimal-pad"
                       />
                     </View>
+                    {schedFreq !== "daily" && (
+                      <Pressable
+                        style={[styles.cycleStepDayBtn, cycleStepDay !== null && styles.cycleStepDayBtnActive]}
+                        onPress={() => {
+                          if (cycleStepDay !== null) {
+                            setCycleStepDay(null);
+                          } else {
+                            setCycleStepDay(schedFreq === "weekly" || schedFreq === "fortnightly" ? schedDayOfWeek : schedDay);
+                          }
+                        }}
+                      >
+                        <Ionicons name="calendar-outline" size={14} color={cycleStepDay !== null ? Colors.light.tint : Colors.light.gray300} />
+                      </Pressable>
+                    )}
                     <Pressable
                       style={[styles.addCycleStepBtn, (!cycleStepTicker.trim() || !(parseFloat(cycleStepAmount) > 0)) && styles.saveBtnDisabled]}
                       disabled={!cycleStepTicker.trim() || !(parseFloat(cycleStepAmount) > 0)}
                       onPress={() => {
                         const amt = parseFloat(cycleStepAmount) || 0;
                         if (cycleStepTicker.trim() && amt > 0) {
-                          setSchedCycleSteps((prev) => [...prev, { ticker: cycleStepTicker.trim(), amount: amt }]);
+                          const step: CycleStep = { ticker: cycleStepTicker.trim(), amount: amt };
+                          if (cycleStepDay !== null) {
+                            if (schedFreq === "weekly" || schedFreq === "fortnightly") {
+                              step.dayOfWeek = cycleStepDay;
+                            } else if (schedFreq !== "daily") {
+                              step.dayOfMonth = cycleStepDay;
+                            }
+                          }
+                          setSchedCycleSteps((prev) => [...prev, step]);
                           setCycleStepTicker("");
                           setCycleStepAmount("");
+                          setCycleStepDay(null);
                         }
                       }}
                     >
                       <Ionicons name="add" size={20} color={Colors.light.white} />
                     </Pressable>
                   </View>
+                  {cycleStepDay !== null && schedFreq !== "daily" && (
+                    <View style={styles.cycleStepDayRow}>
+                      <Text style={styles.cycleStepDayLabel}>
+                        Step day: {(schedFreq === "weekly" || schedFreq === "fortnightly") ? DAY_NAMES[cycleStepDay] : `${cycleStepDay}${cycleStepDay === 1 ? "st" : cycleStepDay === 2 ? "nd" : cycleStepDay === 3 ? "rd" : "th"}`}
+                      </Text>
+                      <View style={styles.cycleStepDayControls}>
+                        <Pressable onPress={() => {
+                          if (schedFreq === "weekly" || schedFreq === "fortnightly") {
+                            setCycleStepDay((cycleStepDay - 1 + 7) % 7);
+                          } else {
+                            setCycleStepDay(Math.max(1, cycleStepDay - 1));
+                          }
+                        }}>
+                          <Ionicons name="remove-circle-outline" size={22} color={Colors.light.textSecondary} />
+                        </Pressable>
+                        <Pressable onPress={() => {
+                          if (schedFreq === "weekly" || schedFreq === "fortnightly") {
+                            setCycleStepDay((cycleStepDay + 1) % 7);
+                          } else {
+                            setCycleStepDay(Math.min(28, cycleStepDay + 1));
+                          }
+                        }}>
+                          <Ionicons name="add-circle-outline" size={22} color={Colors.light.textSecondary} />
+                        </Pressable>
+                      </View>
+                    </View>
+                  )}
                   {schedCycleSteps.length > 0 && (
                     <Text style={styles.cycleTotalText}>
                       Cycle total: {curr}{schedCycleSteps.reduce((s, step) => s + step.amount, 0).toLocaleString()} over {schedCycleSteps.length} step{schedCycleSteps.length !== 1 ? "s" : ""}
@@ -2335,6 +2409,42 @@ const styles = StyleSheet.create({
     color: Colors.light.text,
     textAlign: "right" as const,
   },
+  cycleStepDayBtn: {
+    width: 36,
+    height: 44,
+    borderRadius: 10,
+    backgroundColor: Colors.light.gray100,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: Colors.light.gray200,
+  },
+  cycleStepDayBtnActive: {
+    borderColor: Colors.light.tint,
+    backgroundColor: Colors.light.emeraldMuted,
+  },
+  cycleStepDayRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    marginTop: 4,
+    backgroundColor: Colors.light.emeraldMuted,
+    borderRadius: 10,
+    paddingLeft: 12,
+    paddingRight: 8,
+  },
+  cycleStepDayLabel: {
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.tintDark,
+  },
+  cycleStepDayControls: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   addCycleStepBtn: {
     width: 44,
     height: 44,
@@ -2350,6 +2460,15 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: 8,
     marginBottom: 4,
+  },
+  statusChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  statusChipText: {
+    fontSize: 11,
+    fontFamily: "DMSans_600SemiBold",
   },
   editToggle: {
     marginLeft: "auto",

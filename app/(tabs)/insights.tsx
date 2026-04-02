@@ -11,6 +11,7 @@ import Svg, { Circle } from "react-native-svg";
 import { Ionicons } from "@expo/vector-icons";
 import Colors from "@/constants/colors";
 import { useApp } from "@/lib/AppContext";
+import { getScheduleStatus } from "@/lib/scheduleStatus";
 
 const RING_SIZE = 100;
 const RING_STROKE = 10;
@@ -154,6 +155,18 @@ export default function InsightsScreen() {
     return completed.reduce((sum, e) => sum + e.amount, 0) / completed.length;
   }, [investmentLog]);
 
+  const scheduleStatuses = useMemo(() => {
+    const map: Record<string, ReturnType<typeof getScheduleStatus>> = {};
+    dcaSchedules.forEach((s) => {
+      if (s.active) map[s.id] = getScheduleStatus(s, dcaLedger);
+    });
+    return map;
+  }, [dcaSchedules, dcaLedger]);
+
+  const hasGracePeriod = Object.values(scheduleStatuses).some((s) => s.status === "grace_period");
+  const hasFailed = Object.values(scheduleStatuses).some((s) => s.status === "failed");
+  const streakFrozen = hasGracePeriod && !hasFailed;
+
   const hasData = dcaSchedules.length > 0 || investmentLog.length > 0;
 
   return (
@@ -169,6 +182,17 @@ export default function InsightsScreen() {
         showsVerticalScrollIndicator={false}
       >
         <Text style={styles.pageTitle}>Insights</Text>
+
+        {(hasGracePeriod || hasFailed) && (
+          <View style={[styles.disciplineBanner, hasFailed ? styles.disciplineBannerFailed : styles.disciplineBannerGrace]}>
+            <Ionicons name={hasFailed ? "alert-circle" : "warning"} size={18} color={hasFailed ? Colors.light.danger : Colors.light.accent} />
+            <Text style={styles.disciplineBannerText}>
+              {hasFailed
+                ? "A schedule was missed. Your streak has been reset."
+                : "A schedule is overdue. Catch up to keep your streak alive."}
+            </Text>
+          </View>
+        )}
 
         {!hasData ? (
           <View style={styles.emptyState}>
@@ -190,10 +214,13 @@ export default function InsightsScreen() {
                   sub={`${dcaStreak.completedCount} total`}
                 />
                 <View style={styles.streakCol}>
-                  <View style={styles.statBox}>
-                    <Ionicons name="flame" size={20} color={Colors.light.accent} />
-                    <Text style={styles.statValue}>{dcaStreak.currentStreak}</Text>
-                    <Text style={styles.statLabel}>Current{"\n"}Streak</Text>
+                  <View style={[styles.statBox, streakFrozen && { borderWidth: 1, borderColor: Colors.light.accent, borderRadius: 10 }]}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                      <Ionicons name="flame" size={20} color={streakFrozen ? Colors.light.accent : hasFailed ? Colors.light.danger : Colors.light.accent} />
+                      {streakFrozen && <Ionicons name="pause-circle" size={14} color={Colors.light.accent} />}
+                    </View>
+                    <Text style={[styles.statValue, hasFailed && { color: Colors.light.danger }]}>{dcaStreak.currentStreak}</Text>
+                    <Text style={styles.statLabel}>{streakFrozen ? "Frozen" : hasFailed ? "Broken" : "Current"}{"\n"}Streak</Text>
                   </View>
                   <View style={styles.statBox}>
                     <Ionicons name="trophy" size={20} color={Colors.light.tint} />
@@ -416,5 +443,29 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontFamily: "DMSans_700Bold",
     color: Colors.light.text,
+  },
+  disciplineBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 14,
+    borderRadius: 12,
+    marginBottom: 16,
+    borderWidth: 1,
+  },
+  disciplineBannerGrace: {
+    backgroundColor: Colors.light.goldMuted,
+    borderColor: Colors.light.accent,
+  },
+  disciplineBannerFailed: {
+    backgroundColor: "rgba(255,59,48,0.08)",
+    borderColor: Colors.light.danger,
+  },
+  disciplineBannerText: {
+    flex: 1,
+    fontSize: 13,
+    fontFamily: "DMSans_500Medium",
+    color: Colors.light.text,
+    lineHeight: 18,
   },
 });

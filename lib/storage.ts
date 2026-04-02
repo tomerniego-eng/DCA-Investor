@@ -281,7 +281,11 @@ export interface CycleStep {
   ticker: string;
   amount: number;
   label?: string;
+  dayOfMonth?: number;
+  dayOfWeek?: number;
 }
+
+export type ScheduleStepStatus = "pending" | "due_today" | "grace_period" | "failed" | "completed";
 
 export interface DCASchedule {
   id: string;
