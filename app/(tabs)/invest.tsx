@@ -10,6 +10,7 @@ import {
   Platform,
   Modal,
   KeyboardAvoidingView,
+  Animated,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons, Feather } from "@expo/vector-icons";
@@ -28,10 +29,13 @@ import {
 import { searchTickers, searchTickersForAssetClass, getAssetClassTickerCount, EXCHANGES, getExchangeTickerCount, TickerInfo } from "@/lib/tickers";
 
 const FREQ_OPTIONS: { label: string; value: DCAFrequency }[] = [
+  { label: "Daily", value: "daily" },
   { label: "Weekly", value: "weekly" },
-  { label: "Bi-weekly", value: "biweekly" },
+  { label: "Fortnightly", value: "fortnightly" },
   { label: "Monthly", value: "monthly" },
   { label: "Quarterly", value: "quarterly" },
+  { label: "Bi-yearly", value: "biyearly" },
+  { label: "Annually", value: "annually" },
 ];
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -101,6 +105,24 @@ export default function InvestScreen() {
   const [cycleStepTicker, setCycleStepTicker] = useState("");
   const [cycleDropdownOpen, setCycleDropdownOpen] = useState(false);
   const [cycleStepAmount, setCycleStepAmount] = useState("");
+
+  // ─── Edit mode ───────────────────────────────────────────────────────────
+  const [editMode, setEditMode] = useState(false);
+
+  // ─── Success animation ──────────────────────────────────────────────────
+  const [showSuccess, setShowSuccess] = useState(false);
+  const successScale = useRef(new Animated.Value(0)).current;
+  const successOpacity = useRef(new Animated.Value(0)).current;
+  const triggerSuccess = useCallback(() => {
+    setShowSuccess(true);
+    successScale.setValue(0);
+    successOpacity.setValue(1);
+    Animated.sequence([
+      Animated.spring(successScale, { toValue: 1, useNativeDriver: true, tension: 80, friction: 6 }),
+      Animated.delay(800),
+      Animated.timing(successOpacity, { toValue: 0, duration: 300, useNativeDriver: true }),
+    ]).start(() => setShowSuccess(false));
+  }, []);
 
   // ─── Log confirm state ────────────────────────────────────────────────────
   const [logConfirmModal, setLogConfirmModal] = useState<{ scheduleId: string; targetAmount: number } | null>(null);
@@ -295,6 +317,7 @@ export default function InvestScreen() {
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setLogConfirmModal(null);
     setLogActualAmount("");
+    triggerSuccess();
   };
 
   const toggleSchedTicker = (tickerId: string, symbol: string) => {
@@ -378,6 +401,12 @@ export default function InvestScreen() {
             <View style={styles.totalBadgeSmall}>
               <Text style={styles.totalBadgeText}>{curr}{totalHoldings.toLocaleString()}</Text>
             </View>
+            <Pressable
+              style={[styles.editToggle, editMode && styles.editToggleActive]}
+              onPress={() => setEditMode((p) => !p)}
+            >
+              <Feather name={editMode ? "check" : "edit-2"} size={13} color={editMode ? Colors.light.white : Colors.light.gray400} />
+            </Pressable>
           </View>
 
           {assetClasses.map((ac) => {
@@ -395,7 +424,7 @@ export default function InvestScreen() {
                   <Text style={styles.assetClassTotal}>
                     {curr}{classTotal.toLocaleString()}
                   </Text>
-                  {(allocation[ac.key] ?? 0) === 0 && (
+                  {editMode && (allocation[ac.key] ?? 0) === 0 && (
                     <Pressable
                       style={styles.deleteClassBtn}
                       onPress={() => {
@@ -403,7 +432,7 @@ export default function InvestScreen() {
                         removeAssetClass(ac.key);
                       }}
                     >
-                      <Feather name="trash-2" size={14} color={Colors.light.danger} />
+                      <Feather name="minus-circle" size={16} color={Colors.light.danger} />
                     </Pressable>
                   )}
                   <Pressable
@@ -468,25 +497,27 @@ export default function InvestScreen() {
                               selectTextOnFocus
                             />
                           </View>
-                          <Pressable
-                            onPress={() => {
-                              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                              Alert.alert(
-                                "Delete Ticker",
-                                `Remove ${ticker.symbol} from your portfolio?`,
-                                [
-                                  { text: "Cancel", style: "cancel" },
-                                  {
-                                    text: "Delete",
-                                    style: "destructive",
-                                    onPress: () => removeTicker(ticker.id),
-                                  },
-                                ]
-                              );
-                            }}
-                          >
-                            <Feather name="x" size={16} color={Colors.light.danger} />
-                          </Pressable>
+                          {editMode && (
+                            <Pressable
+                              onPress={() => {
+                                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                                Alert.alert(
+                                  "Delete Ticker",
+                                  `Remove ${ticker.symbol} from your portfolio?`,
+                                  [
+                                    { text: "Cancel", style: "cancel" },
+                                    {
+                                      text: "Delete",
+                                      style: "destructive",
+                                      onPress: () => removeTicker(ticker.id),
+                                    },
+                                  ]
+                                );
+                              }}
+                            >
+                              <Feather name="minus-circle" size={16} color={Colors.light.danger} />
+                            </Pressable>
+                          )}
                         </View>
                       </View>
                     ))
@@ -509,7 +540,7 @@ export default function InvestScreen() {
                         </Pressable>
                         <View style={styles.positionRight}>
                           <Text style={styles.entryAmount}>{curr}{entry.amount.toLocaleString()}</Text>
-                          <Pressable
+                          {editMode && <Pressable
                             onPress={() => {
                               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                               Alert.alert(
@@ -526,8 +557,8 @@ export default function InvestScreen() {
                               );
                             }}
                           >
-                            <Feather name="x" size={16} color={Colors.light.danger} />
-                          </Pressable>
+                            <Feather name="minus-circle" size={16} color={Colors.light.danger} />
+                          </Pressable>}
                         </View>
                       </View>
                     ))
@@ -567,7 +598,9 @@ export default function InvestScreen() {
                     <Text style={styles.scheduleAmount}>{curr}{schedule.amount.toLocaleString()}</Text>
                     <Text style={styles.scheduleFreq}>
                       {FREQ_OPTIONS.find((f) => f.value === schedule.frequency)?.label}
-                      {schedule.frequency === "weekly" || schedule.frequency === "biweekly"
+                      {schedule.frequency === "daily"
+                        ? ""
+                        : schedule.frequency === "weekly" || schedule.frequency === "fortnightly"
                         ? ` on ${DAY_NAMES[schedule.dayOfWeek]}`
                         : ` on the ${schedule.dayOfMonth}${schedule.dayOfMonth === 1 ? "st" : schedule.dayOfMonth === 2 ? "nd" : schedule.dayOfMonth === 3 ? "rd" : "th"}`}
                     </Text>
@@ -625,7 +658,7 @@ export default function InvestScreen() {
                     <Ionicons name="checkmark-circle" size={16} color={schedule.active ? Colors.light.tint : Colors.light.gray300} />
                     <Text style={[styles.logBtnText, !schedule.active && styles.logBtnTextDisabled]}>Log to Activity</Text>
                   </Pressable>
-                  <Pressable
+                  {editMode && <Pressable
                     onPress={() => {
                       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                       Alert.alert(
@@ -638,8 +671,8 @@ export default function InvestScreen() {
                       );
                     }}
                   >
-                    <Feather name="trash-2" size={16} color={Colors.light.danger} />
-                  </Pressable>
+                    <Feather name="minus-circle" size={16} color={Colors.light.danger} />
+                  </Pressable>}
                 </View>
               </View>
             ))
@@ -692,9 +725,9 @@ export default function InvestScreen() {
                       ]
                     );
                   }}
-                  style={styles.logDeleteBtn}
+                  style={[styles.logDeleteBtn, { display: editMode ? "flex" : "none" }]}
                 >
-                  <Feather name="trash-2" size={14} color={Colors.light.danger} />
+                  <Feather name="minus-circle" size={14} color={Colors.light.danger} />
                 </Pressable>
                 {entry.status === "pending" && (
                   <View style={styles.logActions}>
@@ -711,6 +744,20 @@ export default function InvestScreen() {
           )}
         </View>
       </ScrollView>
+
+      {showSuccess && (
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.successOverlay, { opacity: successOpacity }]}
+        >
+          <Animated.View style={[styles.successCircle, { transform: [{ scale: successScale }] }]}>
+            <Ionicons name="checkmark" size={48} color="#fff" />
+          </Animated.View>
+          <Animated.Text style={[styles.successText, { transform: [{ scale: successScale }] }]}>
+            Logged!
+          </Animated.Text>
+        </Animated.View>
+      )}
 
       {/* ── Add Ticker Modal ────────────────────────────────────────────── */}
       <Modal visible={showAddTicker} animationType="slide" transparent>
@@ -964,7 +1011,7 @@ export default function InvestScreen() {
                 ))}
               </View>
 
-              {(schedFreq === "weekly" || schedFreq === "biweekly") && (
+              {(schedFreq === "weekly" || schedFreq === "fortnightly") && (
                 <>
                   <Text style={styles.fieldLabel}>Day of Week</Text>
                   <View style={styles.dayRow}>
@@ -981,7 +1028,7 @@ export default function InvestScreen() {
                 </>
               )}
 
-              {(schedFreq === "monthly" || schedFreq === "quarterly") && (
+              {(schedFreq === "monthly" || schedFreq === "quarterly" || schedFreq === "biyearly" || schedFreq === "annually") && (
                 <>
                   <Text style={styles.fieldLabel}>Day of Month</Text>
                   <View style={styles.dayMonthGrid}>
@@ -1302,7 +1349,7 @@ const styles = StyleSheet.create({
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    gap: 8,
     marginBottom: 12,
   },
   sectionTitle: {
@@ -2303,5 +2350,38 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginTop: 8,
     marginBottom: 4,
+  },
+  editToggle: {
+    marginLeft: "auto",
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: Colors.light.inputBg,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  editToggleActive: {
+    backgroundColor: Colors.light.tint,
+  },
+  successOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(0,0,0,0.35)",
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 999,
+  },
+  successCircle: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: Colors.light.tint,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+  },
+  successText: {
+    fontSize: 20,
+    fontFamily: "DMSans_700Bold",
+    color: "#fff",
   },
 });

@@ -268,7 +268,7 @@ export interface CustomEntry {
 
 // ─── DCA Schedules ───────────────────────────────────────────────────────────
 
-export type DCAFrequency = "weekly" | "biweekly" | "monthly" | "quarterly";
+export type DCAFrequency = "daily" | "weekly" | "fortnightly" | "monthly" | "quarterly" | "biyearly" | "annually";
 
 export interface DCATickerAllocation {
   tickerId: string;

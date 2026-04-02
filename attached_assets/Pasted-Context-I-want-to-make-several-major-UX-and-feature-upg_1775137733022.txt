@@ -1,0 +1,32 @@
+Context:
+I want to make several major UX and feature upgrades to my personal finance and DCA tracking app. Please implement the following changes step-by-step.
+
+1. Create a "Log Investment" Feedback Loop (Micro-interactions)
+
+When a user successfully logs an investment from their DCA schedule, I want a satisfying visual feedback loop, similar to completing a task in a habit tracker.
+
+Implementation: When the "Log to Activity" or "Confirm Investment" button is tapped, trigger a smooth, modern UI animation. This could be a circular progress ring filling up to 100%, a subtle burst of confetti, or a satisfying checkmark animation that temporarily overlays the screen or the specific card. The logged schedule card should then transition smoothly to a "Completed" state (e.g., greying out slightly or showing a persistent green checkmark) until the next cycle date.
+
+2. Build a Dedicated "Insights & Consistency" Tab
+
+Create a new main navigation tab called "Insights" to track the user's investment consistency.
+
+Logic & Edge Cases: This page needs to calculate an "Adherence Percentage" based on the user's active DCA schedules.
+
+Standard Schedules: If a user is supposed to invest $1000 monthly split between IVV and VEU, the app should verify if those exact logs were made within the designated time frame.
+
+Cycle Schedules: The logic must dynamically adapt if the user has a multi-step cycle setup, checking adherence against the current active step in the sequence.
+
+Multiple Schedules: If the user runs multiple parallel schedules (e.g., a weekly standard schedule and a monthly cycle schedule), calculate a consistency score for each individual schedule, and then provide an "Overall Portfolio Consistency" score at the top.
+
+Visuals: Use clean, modern visualizers for this data—think filling rings (like Apple Rings), streak counters (e.g., "3 Months Perfect DCA"), and a simple bar chart showing amount invested over time versus the target.
+
+3. Expand DCA Frequency Options
+
+In the "New DCA Schedule" setup, expand the frequency options to include: Daily, Weekly, Fortnightly (Bi-weekly), Monthly, Quarterly, Bi-yearly, and Annually. Ensure the date-picker logic adapts correctly to these new intervals.
+
+4. Global UI/UX Polish & Cleanup
+
+Destructive Actions: Remove all exposed red trash cans and red "X" icons next to asset classes and tickers. Replace this with a cleaner standard: implement either a "Swipe left to delete" mechanic or a global "Edit" toggle button at the top of the lists that reveals the delete options.
+
+Design Language: I want the overall UI to feel more like a premium, modern fintech app. Soften the drop shadows, ensure generous white space and padding between cards, round out the border radiuses slightly more, and use a more cohesive, muted color palette with strategic pops of color only for positive actions (like logging an investment) and warnings.

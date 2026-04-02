@@ -642,7 +642,7 @@ export default function SettingsScreen() {
                             onPress={() => canDelete ? handleRemoveAssetClass(key) : undefined}
                             style={[styles.removeAssetBtn, !canDelete && { opacity: 0.25 }]}
                           >
-                            <Feather name="trash-2" size={14} color={canDelete ? Colors.light.danger : Colors.light.gray300} />
+                            <Feather name="minus-circle" size={14} color={canDelete ? Colors.light.danger : Colors.light.gray300} />
                           </Pressable>
                         </View>
                       </View>

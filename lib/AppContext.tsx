@@ -152,7 +152,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         await AppStorage.setTickers(migratedTickers);
       }
       setTickersState(migratedTickers);
-      setDCASchedulesState(ds);
+      const migratedSchedules = ds.map((s: any) => ({
+        ...s,
+        frequency: s.frequency === "biweekly" ? "fortnightly" : s.frequency,
+      }));
+      if (JSON.stringify(migratedSchedules) !== JSON.stringify(ds)) {
+        await AppStorage.setDCASchedules(migratedSchedules);
+      }
+      setDCASchedulesState(migratedSchedules);
 
       const migratedBudget = sb.map((c: any) => ({
         ...c,

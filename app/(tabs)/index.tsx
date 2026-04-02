@@ -23,10 +23,13 @@ import {
 } from "@/lib/storage";
 
 const FREQ_LABELS: Record<DCAFrequency, string> = {
+  daily: "Daily",
   weekly: "Weekly",
-  biweekly: "Bi-weekly",
+  fortnightly: "Fortnightly",
   monthly: "Monthly",
   quarterly: "Quarterly",
+  biyearly: "Bi-yearly",
+  annually: "Annually",
 };
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -39,18 +42,26 @@ function getNextDCADate(schedule: {
   const now = new Date();
   const result = new Date(now);
 
-  if (schedule.frequency === "weekly" || schedule.frequency === "biweekly") {
+  if (schedule.frequency === "daily") {
+    result.setDate(now.getDate() + 1);
+  } else if (schedule.frequency === "weekly" || schedule.frequency === "fortnightly") {
     const currentDay = now.getDay();
     let daysUntil = schedule.dayOfWeek - currentDay;
     if (daysUntil <= 0) daysUntil += 7;
-    if (schedule.frequency === "biweekly" && daysUntil <= 0) daysUntil += 14;
+    if (schedule.frequency === "fortnightly") daysUntil += 7;
     result.setDate(now.getDate() + daysUntil);
   } else if (schedule.frequency === "monthly") {
     result.setDate(schedule.dayOfMonth);
     if (result <= now) result.setMonth(result.getMonth() + 1);
-  } else {
+  } else if (schedule.frequency === "quarterly") {
     result.setDate(schedule.dayOfMonth);
     if (result <= now) result.setMonth(result.getMonth() + 3);
+  } else if (schedule.frequency === "biyearly") {
+    result.setDate(schedule.dayOfMonth);
+    if (result <= now) result.setMonth(result.getMonth() + 6);
+  } else {
+    result.setDate(schedule.dayOfMonth);
+    if (result <= now) result.setFullYear(result.getFullYear() + 1);
   }
 
   return result;
